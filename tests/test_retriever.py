@@ -19,8 +19,9 @@ class RecordingStore:
         self.hits = hits
         self.calls = []
 
-    def search(self, vector, k, *, source_type=None, folder=None, tags=None):
-        self.calls.append({"vector": vector, "k": k, "folder": folder, "tags": tags})
+    def search(self, vector, k, *, query=None, source_type=None, folder=None):
+        self.calls.append({"vector": vector, "k": k, "query": query,
+                           "folder": folder})
         return self.hits
 
     def fetch_by_source(self, sid):
@@ -46,10 +47,10 @@ def test_retriever_pipeline(tmp_path: Path):
                           recall_k=20, top_k=2, token_budget=3000,
                           short_note_tokens=600)
 
-    results = retriever.search("查询", folder="目录/", tags=["X"])
+    results = retriever.search("查询", folder="目录/")
 
     assert store.calls[0]["k"] == 20 and store.calls[0]["folder"] == "目录/"
-    assert store.calls[0]["tags"] == ["X"]
+    assert store.calls[0]["query"] == "查询"
     assert (store.calls[0]["vector"] == emb.embed_query("查询")).all()
     assert rr.calls[0][0] == "查询"
     assert [d[:2] for d in rr.calls[0][1]] == ["h1", "h2", "h3"]

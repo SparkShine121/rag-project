@@ -16,9 +16,8 @@ class FakeRetriever:
     def __init__(self):
         self.calls = []
 
-    def search(self, query, *, top_k=None, folder=None, tags=None):
-        self.calls.append({"query": query, "top_k": top_k, "folder": folder,
-                           "tags": tags})
+    def search(self, query, *, top_k=None, folder=None):
+        self.calls.append({"query": query, "top_k": top_k, "folder": folder})
         return [SearchResult(
             source_id="a.md", title="a", heading_path="a > H",
             snippets=["片段"], whole_note=True, score_rerank=0.9,
@@ -59,7 +58,14 @@ def test_search_endpoint(client):
     body = resp.json()
     assert body[0]["source_id"] == "a.md" and body[0]["whole_note"] is True
     assert retriever.calls[0] == {"query": "测试查询", "top_k": 3,
-                                  "folder": "目录/", "tags": None}
+                                  "folder": "目录/"}
+
+
+def test_search_rejects_removed_tags_field(client):
+    tc, *_ = client
+    resp = tc.post("/api/v1/search", json={"query": "测试", "tags": ["RAG"]})
+    assert resp.status_code == 422
+    assert resp.json()["error"]["code"] == "validation_error"
 
 
 def test_search_invalid_body(client):

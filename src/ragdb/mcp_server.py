@@ -30,12 +30,11 @@ def start_idle_unloader(core, interval_secs: int = 60):
     return thread, stop
 
 
-def _tool_search(core, query: str, top_k: int = 5, folder: str | None = None,
-                 tags: list[str] | None = None) -> str:
+def _tool_search(core, query: str, top_k: int = 5, folder: str | None = None) -> str:
     if not query.strip():
         return "查询词为空，请提供要检索的内容。"
     with core.search_inflight.track():  # 与 REST 共用计数：supervised exit 的安全阀
-        results = core.retriever.search(query, top_k=top_k, folder=folder, tags=tags)
+        results = core.retriever.search(query, top_k=top_k, folder=folder)
     if not results:
         return "未找到相关内容。"
     blocks = []
@@ -73,10 +72,9 @@ def build_mcp(core) -> FastMCP:
     mcp = FastMCP("ragdb")
 
     @mcp.tool()
-    def search(query: str, top_k: int = 5, folder: str | None = None,
-               tags: list[str] | None = None) -> str:
+    def search(query: str, top_k: int = 5, folder: str | None = None) -> str:
         """语义检索个人知识库（只读）。返回带出处的笔记片段。"""
-        return _tool_search(core, query, top_k=top_k, folder=folder, tags=tags)
+        return _tool_search(core, query, top_k=top_k, folder=folder)
 
     @mcp.tool()
     def get_note(source_id: str) -> str:

@@ -18,9 +18,8 @@ class StubRetriever:
         self.results = results
         self.calls = []
 
-    def search(self, query, *, top_k=None, folder=None, tags=None):
-        self.calls.append({"query": query, "top_k": top_k, "folder": folder,
-                           "tags": tags})
+    def search(self, query, *, top_k=None, folder=None):
+        self.calls.append({"query": query, "top_k": top_k, "folder": folder})
         return self.results
 
 
@@ -73,9 +72,8 @@ def test_tool_search_formats_results():
 def test_tool_search_params_passthrough_and_empty():
     retriever = StubRetriever([])
     core = StubCore(retriever, StubStore({}))
-    assert _tool_search(core, "查询", top_k=2, folder="目录/", tags=["X"]) == "未找到相关内容。"
-    assert retriever.calls[0] == {"query": "查询", "top_k": 2,
-                                  "folder": "目录/", "tags": ["X"]}
+    assert _tool_search(core, "查询", top_k=2, folder="目录/") == "未找到相关内容。"
+    assert retriever.calls[0] == {"query": "查询", "top_k": 2, "folder": "目录/"}
 
 
 def test_tool_get_note():
@@ -93,6 +91,14 @@ def test_tool_list_notes():
     out = _tool_list_notes(core)
     assert out.splitlines()[0].startswith("a.md | a.md | tags: T1")
     assert "b.md" in out
+
+
+def test_search_tool_has_no_tags_param():
+    core = StubCore(StubRetriever([]), StubStore({}))
+    mcp = build_mcp(core)
+    tools = asyncio.run(mcp.list_tools())
+    search = next(t for t in tools if t.name == "search")
+    assert "tags" not in (search.inputSchema.get("properties") or {})
 
 
 def test_build_mcp_registers_three_tools():

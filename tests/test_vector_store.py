@@ -78,8 +78,6 @@ def test_search_filters(store: VectorStore):
     assert len(by_type) == 3
     by_folder = store.search(_unit(DIM, 0), k=10, folder="目录/")
     assert {h.source_id for h in by_folder} == {"目录/甲.md", "目录/乙.md"}
-    by_tags = store.search(_unit(DIM, 0), k=10, tags=["RAG"])
-    assert [h.source_id for h in by_tags] == ["目录/甲.md"]
     none_type = store.search(_unit(DIM, 0), k=10, source_type="chat")
     assert none_type == []
 

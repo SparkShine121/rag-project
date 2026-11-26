@@ -29,12 +29,12 @@ class Retriever:
 
     def search(
         self, query: str, *, top_k: int | None = None,
-        folder: str | None = None, tags: list[str] | None = None,
+        folder: str | None = None,
     ) -> list[SearchResult]:
         k = top_k if top_k is not None else self._top_k
         vector = self._embedder.embed_query(query)
         hits: list[Hit] = self._store.search(
-            vector, self._recall_k, folder=folder, tags=tags
+            vector, self._recall_k, query=query, folder=folder
         )
         if not hits:
             return []

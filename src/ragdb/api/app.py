@@ -13,7 +13,7 @@ from dataclasses import asdict
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from ragdb.mcp_server import build_mcp
 
@@ -34,10 +34,10 @@ def idle_exit_due(idle: float | None, ttl: int, supervised: bool, inflight: int)
 
 
 class SearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")  # tags 等未知字段显式报错，不静默放宽
     query: str
     top_k: int | None = Field(default=None, ge=1, le=50)
     folder: str | None = None
-    tags: list[str] | None = None
 
     @field_validator("query")
     @classmethod
@@ -153,7 +153,7 @@ def create_app(core) -> FastAPI:
     async def search(req: SearchRequest):
         with core.search_inflight.track():  # 与 MCP 通道共用计数（终审 S2）
             results = core.retriever.search(
-                req.query, top_k=req.top_k, folder=req.folder, tags=req.tags
+                req.query, top_k=req.top_k, folder=req.folder
             )
         return [asdict(r) for r in results]
 

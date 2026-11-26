@@ -191,7 +191,6 @@ class VectorStore:
     def search(
         self, vector: np.ndarray, k: int, *, query: str | None = None,
         source_type: str | None = None, folder: str | None = None,
-        tags: list[str] | None = None,
     ) -> list[Hit]:
         q = np.asarray(vector, dtype="float32")
         conds = self._filter_conditions(source_type=source_type, folder=folder)
@@ -206,26 +205,17 @@ class VectorStore:
                     builder.rerank(RRFReranker(K=self._rrf_k), normalize="rank")
                     .limit(k).to_list()
                 )
-                hits = [
+                return [
                     self._hit_of(r, float(r.get("_relevance_score", 0.0)))
                     for r in rows
                 ]
-                return self._apply_tags(hits, tags)
         builder = self._table.search(q).limit(k)
         if conds:
             builder = builder.where(" AND ".join(conds), prefilter=True)
-        hits = [
+        return [
             self._hit_of(r, 1.0 / (1.0 + r["_distance"]))
             for r in builder.to_list()
         ]
-        return self._apply_tags(hits, tags)
-
-    @staticmethod
-    def _apply_tags(hits: list[Hit], tags: list[str] | None) -> list[Hit]:
-        if tags is None:  # Task 4 删除本方法与全部调用
-            return hits
-        want = set(tags)
-        return [h for h in hits if want & set(h.tags)]
 
     def count(self) -> int:
         return self._table.count_rows()
