@@ -197,3 +197,68 @@ def test_ensure_fts_index_force_rebuilds(tmp_path: Path, monkeypatch):
     assert len(dropped) == 2  # 只删两个受管索引，不含其它索引
     after = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
     assert before == after == {"content_idx", "title_idx"}
+
+
+def _store_hybrid(tmp_path: Path) -> VectorStore:
+    return VectorStore(tmp_path / "db", dim=DIM, recall_mode="hybrid")
+
+
+def test_hybrid_lifts_keyword_match(tmp_path: Path):
+    store = _store_hybrid(tmp_path)
+    kw = Chunk("kw.md", "关键词", 0, "h", "混合检索的融合实现", 9, [])
+    other = Chunk("other.md", "其他", 0, "h", "完全无关内容", 6, [])
+    store.upsert([kw], _unit(DIM, 0)[None, :])
+    store.upsert([other], _unit(DIM, 1)[None, :])
+    # 查询向量更接近 other（稠密会先排 other），但关键词只命中 kw
+    hits = store.search(_unit(DIM, 1), k=2, query="混合检索")
+    assert hits[0].source_id == "kw.md"
+    assert hits[0].score_dense > 0
+
+
+def test_hybrid_matches_title_only(tmp_path: Path):
+    store = _store_hybrid(tmp_path)
+    titled = Chunk("t.md", "混合检索实践", 0, "h", "正文完全不相关", 7, [])
+    decoy = Chunk("d.md", "无关", 0, "h", "无关正文", 4, [])
+    store.upsert([titled], _unit(DIM, 0)[None, :])
+    store.upsert([decoy], _unit(DIM, 1)[None, :])
+    hits = store.search(_unit(DIM, 1), k=2, query="混合检索")
+    assert hits[0].source_id == "t.md"
+
+
+def test_hybrid_respects_folder_prefilter(tmp_path: Path):
+    store = _store_hybrid(tmp_path)
+    inside = Chunk("目录/内.md", "内", 0, "h", "混合检索", 4, [])
+    outside = Chunk("其它/外.md", "外", 0, "h", "混合检索", 4, [])
+    store.upsert([inside], _unit(DIM, 0)[None, :])
+    store.upsert([outside], _unit(DIM, 1)[None, :])
+    hits = store.search(_unit(DIM, 1), k=5, query="混合检索", folder="目录/")
+    assert {h.source_id for h in hits} == {"目录/内.md"}
+
+
+def test_dense_mode_never_builds_fts(tmp_path: Path):
+    store = VectorStore(tmp_path / "db", dim=DIM, recall_mode="dense")
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    store.search(_unit(DIM, 0), k=1, query="混合检索")
+    assert store.fts_ready is None
+    assert store._fts_index_names() == set()
+
+
+def test_search_without_query_stays_dense(tmp_path: Path):
+    store = _store_hybrid(tmp_path)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    store.search(_unit(DIM, 0), k=1)  # query 缺省 → 不触碰 FTS
+    assert store.fts_ready is None
+    assert store._fts_index_names() == set()
+
+
+def test_hybrid_falls_back_when_index_fails(tmp_path: Path, monkeypatch):
+    store = _store_hybrid(tmp_path)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("index boom")
+
+    monkeypatch.setattr(store._table, "create_index", boom)
+    hits = store.search(_unit(DIM, 0), k=1, query="混合检索")
+    assert [h.source_id for h in hits] == ["a.md"]  # 稠密结果仍返回
+    assert store.fts_ready is False

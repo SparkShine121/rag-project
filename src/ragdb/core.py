@@ -54,8 +54,12 @@ class Core:
         from ragdb.store.vector_store import VectorStore
 
         # dim 由嵌入模型声明推导，杜绝换模型后魔法数字静默建错表
-        return VectorStore(self.settings.data_dir / "lancedb",
-                           dim=self.embedder.dim)
+        return VectorStore(
+            self.settings.data_dir / "lancedb",
+            dim=self.embedder.dim,
+            recall_mode=self.settings.recall_mode,
+            rrf_k=self.settings.rrf_k,
+        )
 
     @cached_property
     def state(self):

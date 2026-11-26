@@ -13,6 +13,7 @@ import lancedb
 import numpy as np
 import pyarrow as pa
 from lancedb.index import FTS
+from lancedb.rerankers import RRFReranker
 
 from ragdb.ingest.schema import Chunk
 
@@ -160,11 +161,9 @@ class VectorStore:
             for r in rows
         ]
 
-    def search(
-        self, vector: np.ndarray, k: int, *, source_type: str | None = None,
-        folder: str | None = None, tags: list[str] | None = None,
-    ) -> list[Hit]:
-        q = np.asarray(vector, dtype="float32")
+    def _filter_conditions(
+        self, *, source_type: str | None, folder: str | None,
+    ) -> list[str]:
         conds: list[str] = []
         if source_type is not None:
             conds.append(f"source_type = '{_esc(source_type)}'")
@@ -178,22 +177,55 @@ class VectorStore:
                 conds.append(sub)
             else:
                 conds.append(f"({sub} OR source_id = '{_esc(base)}.md')")
+        return conds
+
+    @staticmethod
+    def _hit_of(row: dict, score: float) -> Hit:
+        return Hit(
+            source_id=row["source_id"], title=row["title"],
+            chunk_index=row["chunk_index"], heading_path=row["heading_path"],
+            content=row["content"], tags=list(row["tags"]),
+            score_dense=score,
+        )
+
+    def search(
+        self, vector: np.ndarray, k: int, *, query: str | None = None,
+        source_type: str | None = None, folder: str | None = None,
+        tags: list[str] | None = None,
+    ) -> list[Hit]:
+        q = np.asarray(vector, dtype="float32")
+        conds = self._filter_conditions(source_type=source_type, folder=folder)
+        if self._mode == "hybrid" and query:
+            if self._fts_ready is None:
+                self.ensure_fts_index()
+            if self._fts_ready:
+                builder = self._table.search(query_type="hybrid").vector(q).text(query)
+                if conds:
+                    builder = builder.where(" AND ".join(conds), prefilter=True)
+                rows = (
+                    builder.rerank(RRFReranker(K=self._rrf_k), normalize="rank")
+                    .limit(k).to_list()
+                )
+                hits = [
+                    self._hit_of(r, float(r.get("_relevance_score", 0.0)))
+                    for r in rows
+                ]
+                return self._apply_tags(hits, tags)
         builder = self._table.search(q).limit(k)
         if conds:
             builder = builder.where(" AND ".join(conds), prefilter=True)
-        rows = builder.to_list()
-        if tags is not None:  # tags 过滤 Python 侧后置（交集非空保留）
-            want = set(tags)
-            rows = [r for r in rows if want & set(r["tags"])]
-        return [
-            Hit(
-                source_id=r["source_id"], title=r["title"],
-                chunk_index=r["chunk_index"], heading_path=r["heading_path"],
-                content=r["content"], tags=list(r["tags"]),
-                score_dense=1.0 / (1.0 + r["_distance"]),
-            )
-            for r in rows
+        hits = [
+            self._hit_of(r, 1.0 / (1.0 + r["_distance"]))
+            for r in builder.to_list()
         ]
+        return self._apply_tags(hits, tags)
+
+    @staticmethod
+    def _apply_tags(hits: list[Hit], tags: list[str] | None) -> list[Hit]:
+        if tags is None:  # Task 4 删除本方法与全部调用
+            return hits
+        want = set(tags)
+        return [h for h in hits if want & set(h.tags)]
 
     def count(self) -> int:
         return self._table.count_rows()
