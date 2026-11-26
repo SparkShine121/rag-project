@@ -109,12 +109,23 @@ def test_ensure_fts_index_creates_both(tmp_path: Path):
     store.upsert([_chunk("a.md", 0, "混合检索实现")], _unit(DIM, 0)[None, :])
     assert store.fts_ready is None
     assert store.ensure_fts_index() is True
-    names = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
-    assert names == {"content_idx", "title_idx"}
+    by_name = {i.name: i for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert set(by_name) == {"content_idx", "title_idx"}
     assert store.fts_ready is True
+    # 索引必须落在各自单列，分词参数与 FTS_TOKENIZER 一致
+    assert by_name["content_idx"].columns == ["content"]
+    assert by_name["title_idx"].columns == ["title"]
+    for index in by_name.values():
+        details = index.index_details
+        assert details["base_tokenizer"] == "ngram"
+        assert details["min_ngram_length"] == 2
+        assert details["max_ngram_length"] == 3
+        assert details["lower_case"] is True
+        assert details["stem"] is False
+        assert details["remove_stop_words"] is False
 
 
-def test_ensure_fts_index_fills_only_missing(tmp_path: Path):
+def test_ensure_fts_index_fills_only_missing(tmp_path: Path, monkeypatch):
     from lancedb.index import FTS
 
     store = VectorStore(tmp_path / "db", dim=DIM)
@@ -122,7 +133,25 @@ def test_ensure_fts_index_fills_only_missing(tmp_path: Path):
     store._table.create_index(
         "content", config=FTS(**VectorStore.FTS_TOKENIZER), name="content_idx"
     )
+    dropped: list[str] = []
+    orig_drop = store._table.drop_index
+
+    def spy_drop(name):
+        dropped.append(name)
+        return orig_drop(name)
+
+    monkeypatch.setattr(store._table, "drop_index", spy_drop)
+    created: list[str] = []
+    orig_create = store._table.create_index
+
+    def spy_create(*args, **kwargs):
+        created.append(args[0])
+        return orig_create(*args, **kwargs)
+
+    monkeypatch.setattr(store._table, "create_index", spy_create)
     assert store.ensure_fts_index() is True
+    assert dropped == []  # force=False 不删除已有索引（不整体重建）
+    assert created == ["title"]  # 只补缺失的那一列
     names = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
     assert names == {"content_idx", "title_idx"}
 
@@ -147,11 +176,24 @@ def test_ensure_fts_index_failure_degrades_and_warns_once(
     assert len(warnings) == 1
 
 
-def test_ensure_fts_index_force_rebuilds(tmp_path: Path):
+def test_ensure_fts_index_force_rebuilds(tmp_path: Path, monkeypatch):
     store = VectorStore(tmp_path / "db", dim=DIM)
     store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
     assert store.ensure_fts_index() is True
     before = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert before == {"content_idx", "title_idx"}
+    dropped: list[str] = []
+    orig_drop = store._table.drop_index
+
+    def spy_drop(name):
+        dropped.append(name)
+        return orig_drop(name)
+
+    monkeypatch.setattr(store._table, "drop_index", spy_drop)
+    assert store.ensure_fts_index(force=False) is True
+    assert dropped == []  # force=False 不删除任何索引
     assert store.ensure_fts_index(force=True) is True
+    assert set(dropped) == {"content_idx", "title_idx"}
+    assert len(dropped) == 2  # 只删两个受管索引，不含其它索引
     after = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
     assert before == after == {"content_idx", "title_idx"}
