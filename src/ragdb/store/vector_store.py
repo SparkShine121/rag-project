@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import ClassVar
 
 import lancedb
 import numpy as np
 import pyarrow as pa
+from lancedb.index import FTS
 
 from ragdb.ingest.schema import Chunk
+
+logger = logging.getLogger("ragdb.store")
 
 
 def _esc(s: str) -> str:
@@ -36,9 +42,27 @@ class Hit:
 
 class VectorStore:
     TABLE = "chunks"
+    # LanceDB 原生 FTS 只支持单列：每列一个索引，查询不带 fts_columns 时合并命中
+    FTS_INDEXES: ClassVar[dict[str, str]] = {"content": "content_idx", "title": "title_idx"}
+    FTS_TOKENIZER: ClassVar[dict] = {
+        "base_tokenizer": "ngram",
+        "ngram_min_length": 2,
+        "ngram_max_length": 3,
+        "lower_case": True,
+        "stem": False,
+        "remove_stop_words": False,
+    }
 
-    def __init__(self, db_dir: Path, dim: int = 1024):
+    def __init__(
+        self, db_dir: Path, dim: int = 1024, *,
+        recall_mode: str = "hybrid", rrf_k: int = 60,
+    ):
         self.dim = dim
+        self._mode = recall_mode
+        self._rrf_k = rrf_k
+        self._fts_ready: bool | None = None
+        self._fts_warned = False
+        self._fts_lock = threading.Lock()
         self._db = lancedb.connect(db_dir)
         if self.TABLE in self._db.table_names():
             self._table = self._db.open_table(self.TABLE)
@@ -61,6 +85,35 @@ class VectorStore:
                     ]
                 ),
             )
+
+    @property
+    def fts_ready(self) -> bool | None:
+        return self._fts_ready
+
+    def _fts_index_names(self) -> set[str]:
+        return {i.name for i in self._table.list_indices() if i.index_type == "FTS"}
+
+    def ensure_fts_index(self, *, force: bool = False) -> bool:
+        """懒建 content/title 两个 FTS 索引；失败只告警一次并降级，不抛异常。"""
+        with self._fts_lock:
+            try:
+                existing = self._fts_index_names()
+                if force:
+                    for name in set(self.FTS_INDEXES.values()) & existing:
+                        self._table.drop_index(name)
+                    existing = self._fts_index_names()
+                for column, name in self.FTS_INDEXES.items():
+                    if name not in existing:
+                        self._table.create_index(
+                            column, config=FTS(**self.FTS_TOKENIZER), name=name
+                        )
+                self._fts_ready = True
+            except Exception as exc:  # noqa: BLE001 —— 索引失败不致命，降级稠密
+                if not self._fts_warned:
+                    logger.warning("FTS 索引不可用，降级为稠密召回: %s", exc)
+                    self._fts_warned = True
+                self._fts_ready = False
+            return self._fts_ready is True
 
     def upsert(self, chunks: list[Chunk], vectors: np.ndarray) -> None:
         if not chunks:

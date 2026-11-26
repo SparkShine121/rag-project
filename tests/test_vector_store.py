@@ -102,3 +102,56 @@ def test_list_notes_dedup_and_filters(store: VectorStore):
     assert store.list_notes(folder="目录/")[0]["source_id"] == "目录/甲.md"
     assert store.list_notes(tag="其它")[0]["source_id"] == "根.md"
     assert store.list_notes(tag="不存在") == []
+
+
+def test_ensure_fts_index_creates_both(tmp_path: Path):
+    store = VectorStore(tmp_path / "db", dim=DIM)
+    store.upsert([_chunk("a.md", 0, "混合检索实现")], _unit(DIM, 0)[None, :])
+    assert store.fts_ready is None
+    assert store.ensure_fts_index() is True
+    names = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert names == {"content_idx", "title_idx"}
+    assert store.fts_ready is True
+
+
+def test_ensure_fts_index_fills_only_missing(tmp_path: Path):
+    from lancedb.index import FTS
+
+    store = VectorStore(tmp_path / "db", dim=DIM)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    store._table.create_index(
+        "content", config=FTS(**VectorStore.FTS_TOKENIZER), name="content_idx"
+    )
+    assert store.ensure_fts_index() is True
+    names = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert names == {"content_idx", "title_idx"}
+
+
+def test_ensure_fts_index_failure_degrades_and_warns_once(
+    tmp_path: Path, monkeypatch, caplog
+):
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="ragdb.store")
+    store = VectorStore(tmp_path / "db", dim=DIM)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("index boom")
+
+    monkeypatch.setattr(store._table, "create_index", boom)
+    assert store.ensure_fts_index() is False
+    assert store.fts_ready is False
+    assert store.ensure_fts_index() is False  # 再次失败不重复告警
+    warnings = [r for r in caplog.records if "FTS 索引不可用" in r.message]
+    assert len(warnings) == 1
+
+
+def test_ensure_fts_index_force_rebuilds(tmp_path: Path):
+    store = VectorStore(tmp_path / "db", dim=DIM)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    assert store.ensure_fts_index() is True
+    before = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert store.ensure_fts_index(force=True) is True
+    after = {i.name for i in store._table.list_indices() if i.index_type == "FTS"}
+    assert before == after == {"content_idx", "title_idx"}
