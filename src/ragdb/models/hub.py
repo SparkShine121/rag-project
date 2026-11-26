@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from typing import Protocol, runtime_checkable
 
@@ -25,6 +26,55 @@ class Embedder(Protocol):
 @runtime_checkable
 class Reranker(Protocol):
     def rerank(self, query: str, docs: list[str]) -> list[float]: ...
+
+
+class _SerializedEmbedder:
+    """进程级串行代理：MPS 上下文非线程安全，embed 必须与其它模型调用互斥。"""
+
+    def __init__(self, inner: Embedder, lock: threading.RLock):
+        self._inner = inner
+        self._lock = lock
+
+    @property
+    def dim(self) -> int:
+        return self._inner.dim
+
+    def embed(self, texts: list[str]) -> np.ndarray:
+        with self._lock:
+            return self._inner.embed(texts)
+
+    def embed_query(self, query: str) -> np.ndarray:
+        with self._lock:
+            return self._inner.embed_query(query)
+
+    def release(self) -> None:
+        release = getattr(self._inner, "release", None)
+        with self._lock:
+            release and release()
+
+    def __getattr__(self, name: str):
+        """透传内层模型的自定义属性（如测试计数的 releases）。"""
+        return getattr(self._inner, name)
+
+
+class _SerializedReranker:
+    """与 embedder 共用同一把锁：不同模型也共享同一个 GPU 上下文。"""
+
+    def __init__(self, inner: Reranker, lock: threading.RLock):
+        self._inner = inner
+        self._lock = lock
+
+    def rerank(self, query: str, docs: list[str]) -> list[float]:
+        with self._lock:
+            return self._inner.rerank(query, docs)
+
+    def release(self) -> None:
+        release = getattr(self._inner, "release", None)
+        with self._lock:
+            release and release()
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
 
 
 def _l2_normalize(mat: np.ndarray) -> np.ndarray:
@@ -146,6 +196,10 @@ class ModelHub:
         self._reranker_factory = reranker_factory
         self._embedder: Embedder | None = None
         self._reranker: Reranker | None = None
+        # 同步线程与请求线程共用模型：MPS/Metal 上下文非线程安全，全局串行化
+        self._lock = threading.RLock()
+        self._locked_embedder: _SerializedEmbedder | None = None
+        self._locked_reranker: _SerializedReranker | None = None
         self._ttl_secs = ttl_secs
         self._clock = clock
         self._last_used: float | None = None
@@ -154,13 +208,14 @@ class ModelHub:
         self._last_used = self._clock()
 
     def release(self) -> None:
-        """立即释放两个模型的权重（幂等）。"""
-        for model in (self._embedder, self._reranker):
-            release = getattr(model, "release", None)
-            if release is not None:
-                logger.warning("释放模型权重: %s", type(model).__name__)
-                release()
-        self._last_used = None
+        """立即释放两个模型的权重（幂等）；与在飞模型调用互斥。"""
+        with self._lock:
+            for model in (self._embedder, self._reranker):
+                release = getattr(model, "release", None)
+                if release is not None:
+                    logger.warning("释放模型权重: %s", type(model).__name__)
+                    release()
+            self._last_used = None
 
     def idle_secs(self) -> float | None:
         """距上次使用的秒数；未使用过返回 None。"""
@@ -189,8 +244,10 @@ class ModelHub:
                     s.embed_model, s.device, s.dtype, s.embed_batch
                 )
             self._embedder._on_use = self._touch
+        if self._locked_embedder is None:
+            self._locked_embedder = _SerializedEmbedder(self._embedder, self._lock)
         self._touch()
-        return self._embedder
+        return self._locked_embedder
 
     @property
     def reranker(self) -> Reranker:
@@ -201,5 +258,7 @@ class ModelHub:
                 s = self._settings
                 self._reranker = BGEM3Reranker(s.rerank_model, s.device, s.dtype)
             self._reranker._on_use = self._touch
+        if self._locked_reranker is None:
+            self._locked_reranker = _SerializedReranker(self._reranker, self._lock)
         self._touch()
-        return self._reranker
+        return self._locked_reranker
