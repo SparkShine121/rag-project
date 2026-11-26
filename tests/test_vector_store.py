@@ -302,3 +302,23 @@ def test_hybrid_query_failure_degrades_and_warns_once(
     assert [h.source_id for h in hits2] == ["a.md"]  # 后续持续稠密
     warnings = [r for r in caplog.records if "FTS 索引不可用" in r.message]
     assert len(warnings) == 1  # 只告警一次
+
+
+def test_hybrid_reprobes_after_writer_builds_index(tmp_path: Path):
+    """长驻读进程不粘滞：探测为 False 后，写者建好索引，下次检索自动切混合。"""
+    store = _store_hybrid(tmp_path)
+    kw = Chunk("kw.md", "关键词", 0, "h", "混合检索的融合实现", 9, [])
+    other = Chunk("other.md", "其他", 0, "h", "完全无关内容", 6, [])
+    store.upsert([kw], _unit(DIM, 0)[None, :])
+    store.upsert([other], _unit(DIM, 1)[None, :])
+
+    dense = store.search(_unit(DIM, 1), k=2, query="混合检索")
+    assert store.fts_ready is False
+    assert dense[0].source_id == "other.md"  # 无索引时纯稠密
+
+    assert store.ensure_fts_index() is True  # 写者路径建好索引
+    store._fts_ready = False  # 模拟长驻读进程尚未观察到写者的构建结果
+
+    hybrid = store.search(_unit(DIM, 1), k=2, query="混合检索")
+    assert store.fts_ready is True  # 重新探测，不粘滞
+    assert hybrid[0].source_id == "kw.md"  # 关键词目标经混合召回排第一

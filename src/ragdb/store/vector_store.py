@@ -214,7 +214,7 @@ class VectorStore:
         q = np.asarray(vector, dtype="float32")
         conds = self._filter_conditions(source_type=source_type, folder=folder)
         if self._mode == "hybrid" and query:
-            if self._fts_ready is None:
+            if self._fts_ready is not True:
                 self._probe_fts_index()
             if self._fts_ready:
                 try:
