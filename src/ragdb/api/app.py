@@ -56,6 +56,16 @@ def _error(code: str, message: str, status: int) -> JSONResponse:
                         content={"error": {"code": code, "message": message}})
 
 
+def _fts_index_state(core) -> str:
+    try:
+        ready = core.store.fts_ready
+    except Exception:  # noqa: BLE001 —— health 只反映，不传播故障
+        return "unknown"
+    if ready is None:
+        return "unknown"
+    return "ready" if ready else "missing"
+
+
 def _health_payload(core) -> dict:
     try:
         note_count = len(core.state.get_all())
@@ -68,7 +78,9 @@ def _health_payload(core) -> dict:
     return {"status": "ok" if db_ok else "degraded", "db_ok": db_ok,
             "models_loaded": models_loaded, "note_count": note_count,
             "last_sync_at": last_sync, "model_ttl_secs": core.hub._ttl_secs,
-            "model_idle_secs": round(idle, 1) if idle is not None else None}
+            "model_idle_secs": round(idle, 1) if idle is not None else None,
+            "recall_mode": core.settings.recall_mode,
+            "fts_index": _fts_index_state(core)}
 
 
 def create_app(core) -> FastAPI:

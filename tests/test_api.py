@@ -111,6 +111,13 @@ def test_health_endpoint(client):
     assert body["note_count"] == 0 and body["models_loaded"] is False
 
 
+def test_health_reports_recall_mode_and_fts(client):
+    tc, *_ = client
+    body = tc.get("/api/v1/health").json()
+    assert body["recall_mode"] == "hybrid"
+    assert body["fts_index"] in {"unknown", "ready", "missing"}
+
+
 def test_mcp_route_mounted(client):
     tc, *_ = client
     app = tc.app
