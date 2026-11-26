@@ -1,6 +1,7 @@
 """API 层测试：TestClient + 假组件注入（零模型）。"""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -111,11 +112,46 @@ def test_health_endpoint(client):
     assert body["note_count"] == 0 and body["models_loaded"] is False
 
 
-def test_health_reports_recall_mode_and_fts(client):
-    tc, *_ = client
+def test_health_reports_recall_mode_from_settings(client):
+    tc, core, *_ = client
     body = tc.get("/api/v1/health").json()
-    assert body["recall_mode"] == "hybrid"
-    assert body["fts_index"] in {"unknown", "ready", "missing"}
+    assert body["recall_mode"] == core.settings.recall_mode
+
+
+def test_health_is_read_only_and_reports_unknown_fts(client):
+    """health 不得构建 Core.store（否则建空表/加载 embedder 包装器产生副作用）。"""
+    tc, core, *_ = client
+    assert "store" not in core.__dict__  # 前置：fixture 未预置 store
+    resp = tc.get("/api/v1/health")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "store" not in core.__dict__  # health 调用后仍未构建
+    assert body["fts_index"] == "unknown"
+    assert body["models_loaded"] is False
+
+
+@pytest.mark.parametrize(("ready", "expected"), [
+    (True, "ready"), (False, "missing"), (None, "unknown"),
+])
+def test_health_fts_index_reflects_built_store(client, ready, expected):
+    tc, core, *_ = client
+    core.__dict__["store"] = SimpleNamespace(fts_ready=ready)
+    body = tc.get("/api/v1/health").json()
+    assert body["fts_index"] == expected
+
+
+def test_health_fts_index_survives_store_access_error(client):
+    tc, core, *_ = client
+
+    class BrokenStore:
+        @property
+        def fts_ready(self):
+            raise RuntimeError("store 探测失败")
+
+    core.__dict__["store"] = BrokenStore()
+    resp = tc.get("/api/v1/health")
+    assert resp.status_code == 200
+    assert resp.json()["fts_index"] == "unknown"
 
 
 def test_mcp_route_mounted(client):

@@ -57,8 +57,13 @@ def _error(code: str, message: str, status: int) -> JSONResponse:
 
 
 def _fts_index_state(core) -> str:
+    # 只读已构建实例：core.store 是 cached_property，直接访问会构建 VectorStore
+    # （创建空表、加载 embedder 包装器并 touch 空闲计时），health 不得有此副作用
+    store = core.__dict__.get("store")
+    if store is None:
+        return "unknown"
     try:
-        ready = core.store.fts_ready
+        ready = store.fts_ready
     except Exception:  # noqa: BLE001 —— health 只反映，不传播故障
         return "unknown"
     if ready is None:
