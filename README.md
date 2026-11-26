@@ -68,7 +68,7 @@ mcp_servers:
 ## 开发
 
 ```bash
-uv run pytest                       # 全量快速测试（约 8s，零模型零网络）
+uv run pytest                       # 全量快速测试（约 18s，零模型零网络）
 RAGDB_SLOW=1 uv run pytest -m slow  # 真实模型慢速测试
 uv run ruff check .                 # Lint
 ```

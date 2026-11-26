@@ -34,7 +34,11 @@ def test_real_reranker_prefers_relevant():
 
 
 def test_real_hybrid_recall_identifier(tmp_path):
-    """标识符型查询：稠密容易漏，BM25 腿应把它顶到第一。"""
+    """hybrid 端到端链路 + FTS 懒建：query 原文透传，首次检索懒建双列索引。
+
+    只验证链路可跑通与目标块排第一，不声称 BM25 相对稠密的提升
+    （本 fixture 稠密亦可命中；真实库对照见手工验收）。
+    """
     from ragdb.ingest.schema import Chunk
     from ragdb.models.hub import BGEM3Embedder
     from ragdb.store.vector_store import VectorStore
@@ -49,4 +53,5 @@ def test_real_hybrid_recall_identifier(tmp_path):
     store.upsert(docs, emb.embed([d.content for d in docs]))
     hits = store.search(emb.embed_query("BGEM3FlagModel"), k=2,
                         query="BGEM3FlagModel")
+    assert store.fts_ready is True  # ensure_fts_index 仅在 hybrid 分支调用
     assert hits and hits[0].source_id == "a.md"

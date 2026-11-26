@@ -33,7 +33,7 @@
 
 **v1 做**：Obsidian 连接器、解析/切块、bge-m3 嵌入、reranker 重排、small-to-big 聚合、LanceDB 存储、SQLite 同步状态、30s 增量同步、stdio MCP + HTTP MCP + REST API、CLI、配置系统、假嵌入器快速测试 + 真实模型慢速测试。
 
-**v1 不做（YAGNI）**：文件监听 watcher、公网暴露/鉴权、任何写操作、图片/PDF/OCR、四个新渠道连接器（仅定义接口）、BM25/稀疏混合检索（bge-m3 稀疏向量与 Lance 混合检索能力预留，v2 零换库启用）、知识图谱（wikilink 数据已存）、Web UI、多用户。
+**v1 不做（YAGNI）**：文件监听 watcher、公网暴露/鉴权、任何写操作、图片/PDF/OCR、四个新渠道连接器（仅定义接口）、BM25/稀疏混合检索（bge-m3 稀疏向量与 Lance 混合检索能力预留，v2 零换库启用；**修订 v0.1.4**：已提前交付 dense + BM25 双路 RRF，见 `2026-11-26-hybrid-recall-design.md`）、知识图谱（wikilink 数据已存）、Web UI、多用户。
 
 ## 4. 架构
 
@@ -130,7 +130,7 @@ class Chunk:
 | content_hash | string | 内容哈希 |
 | updated_at | timestamp | 入库时间 |
 
-- 接口：`VectorStore.upsert(chunks, vectors)`（同 source_id 先删后写）、`VectorStore.delete_by_source(source_id)`、`VectorStore.search(vector, k, filter) -> list[Hit]`（filter 支持 source_type/~~tags~~）、`VectorStore.count()`（**修订 v0.1.4**：检索侧 `tags` 过滤已移除，`VectorStore.search` 不再接受 `tags`；见 `2026-11-26-hybrid-recall-design.md`）
+- 接口：`VectorStore.upsert(chunks, vectors)`（同 source_id 先删后写）、`VectorStore.delete_by_source(source_id)`、`VectorStore.search(vector, k, filter) -> list[Hit]`（filter 支持 source_type，tags 已移除）、`VectorStore.count()`（**修订 v0.1.4**：检索侧 `tags` 过滤已移除，`VectorStore.search` 不再接受 `tags`；见 `2026-11-26-hybrid-recall-design.md`）
 - SQLite `state.db`：表 `files(source_type, source_id, mtime, size, content_hash, chunk_count, last_indexed_at, PRIMARY KEY(source_type, source_id))`；接口 `SyncState.get_all()/upsert()/delete()`；表 `meta(schema_version, last_sync_at)`。
 - 依赖：lancedb、sqlite3（标准库）；config。
 
@@ -143,19 +143,19 @@ class Chunk:
 
 ### 5.6 retrieve
 - 职责：检索编排与聚合。
-- 接口：`Retriever.search(query: str, top_k: int = 5, folder: str | None = None, ~~tags: list[str] | None = None~~) -> list[SearchResult]`。`folder` 过滤语义 = source_id 前缀匹配（如 `Agent技术/` 命中该目录及全部子目录笔记）；~~`tags` 为交集匹配~~。（**修订 v0.1.4**：检索侧 `tags` 参数已移除，`query` 原文透传给 Store；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
+- 接口：`Retriever.search(query: str, top_k: int = 5, folder: str | None = None) -> list[SearchResult]`。`folder` 过滤语义 = source_id 前缀匹配（如 `Agent技术/` 命中该目录及全部子目录笔记）。（**修订 v0.1.4**：检索侧 `tags` 参数已移除，`query` 原文透传给 Store；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
 - `SearchResult`：`source_id, title, heading_path, snippets: list[str]（命中+扩展）, whole_note: bool, score_rerank: float, score_dense: float, tags`
-- 管线：query 嵌入 → `VectorStore.search(recall_k=20)` → Reranker 对候选重排 → 取 top_k 块 → 按 source_id 分组：同笔记命中≥1 块时拉取其相邻块（chunk_index±1）拼合；笔记全文 <600 token 则整篇返回（`whole_note=True`）→ 按 `token_budget=3000` 从高分到低分裁剪。
+- 管线：query 嵌入 + 原文 → `VectorStore.search(recall_k=20)` 双路召回（dense + BM25）→ RRF 融合取 recall_k → Reranker 对候选重排 → 取 top_k 块 → 按 source_id 分组：同笔记命中≥1 块时拉取其相邻块（chunk_index±1）拼合；笔记全文 <600 token 则整篇返回（`whole_note=True`）→ 按 `token_budget=3000` 从高分到低分裁剪。
 - 依赖：models、store；config。
 
 ### 5.7 api（HTTP 薄壳）
 - 职责：FastAPI 应用，仅校验与转发；同进程挂 `/mcp`。
 - 端点：
-  - `POST /api/v1/search` `{query, top_k?, folder?, ~~tags?~~}` → `list[SearchResult]`（**修订 v0.1.4**：请求体不再接受 `tags`，传未知字段返回 422 `validation_error`；标签浏览改用 `GET /api/v1/notes?tag=`，见 `2026-11-26-hybrid-recall-design.md`）
+  - `POST /api/v1/search` `{query, top_k?, folder?}` → `list[SearchResult]`（**修订 v0.1.4**：请求体不再接受 `tags`，传未知字段返回 422 `validation_error`；标签浏览改用 `GET /api/v1/notes?tag=`，见 `2026-11-26-hybrid-recall-design.md`）
   - `GET /api/v1/notes?folder=&tag=` → `[{source_id, title, tags}]`（不含正文）
   - `GET /api/v1/notes/{source_id:path}` → 全文 + frontmatter
   - `POST /api/v1/sync` → `SyncReport`
-  - `GET /api/v1/health` → `{status, db_ok, models_loaded, note_count, last_sync_at, recall_mode, fts_index}`。`recall_mode` 为当前召回模式（`hybrid`/`dense`）；`fts_index` 三态 `ready`/`missing`/`unknown`，`unknown` 表示本进程尚未构建 store——health 只读现成实例，不主动探测或触发建索引。
+  - `GET /api/v1/health` → `{status, db_ok, models_loaded, note_count, last_sync_at, model_ttl_secs, model_idle_secs, recall_mode, fts_index}`。`model_ttl_secs`/`model_idle_secs` 为模型空闲卸载配置与实际空闲秒数（模型未加载时 idle 为 `null`）；`recall_mode` 为当前召回模式（`hybrid`/`dense`）；`fts_index` 三态：`ready` 索引可用 / `missing` 建索引失败或索引缺失（检索降级稠密）/ `unknown` 本进程尚未完成判定（store 未构建，或已构建但尚未发生首次混合检索）——health 只读现成实例，不主动探测或触发建索引。
   - `/mcp`：FastMCP streamable HTTP app，挂载于同一 ASGI 应用
 - 仅绑 `127.0.0.1`；错误统一 `{"error": {"code", "message"}}`。
 - 依赖：fastapi、uvicorn、mcp；retrieve/sync。
@@ -163,7 +163,7 @@ class Chunk:
 ### 5.8 mcp + cli（另两个薄壳）
 - `ragdb-mcp`（console_script）：FastMCP stdio 入口，暴露与 `/mcp` 完全相同的 3 个工具；**只读**——MCP 侧不提供 sync 触发（避免多写者），工具描述中注明。
 - 工具签名：
-  - `search(query: str, top_k: int = 5, folder: str | None = None, ~~tags: list[str] | None = None~~) -> str`（结构化文本，含来源路径/标题链/片段/分数）（**修订 v0.1.4**：`search` 工具已移除 `tags` 参数；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
+  - `search(query: str, top_k: int = 5, folder: str | None = None) -> str`（结构化文本，含来源路径/标题链/片段/分数）（**修订 v0.1.4**：`search` 工具已移除 `tags` 参数；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
   - `get_note(source_id: str) -> str`（全文+元数据）
   - `list_notes(folder: str | None = None, tag: str | None = None) -> str`
 - CLI（argparse）：`ragdb serve | sync | search "query" [--top-k N] | rebuild | status`
@@ -228,4 +228,4 @@ class Chunk:
 
 ## 12. v2 展望（不在本期实现）
 
-四渠道连接器（聊天记录/数据文件/代码仓库/微信读书划线）、bge-m3 稀疏向量 + Lance FTS 混合检索、图片/PDF 多模态、watcher 实时监听、公网暴露（隧道+API key+限流）、MCP 写工具（追加笔记/打标签，需冲突策略）、wikilink 知识图谱。
+四渠道连接器（聊天记录/数据文件/代码仓库/微信读书划线）、bge-m3 稀疏向量 + Lance FTS 混合检索（**修订 v0.1.4**：已交付 dense + BM25 双路 RRF，见 `2026-11-26-hybrid-recall-design.md`）、图片/PDF 多模态、watcher 实时监听、公网暴露（隧道+API key+限流）、MCP 写工具（追加笔记/打标签，需冲突策略）、wikilink 知识图谱。

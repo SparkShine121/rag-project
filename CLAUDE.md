@@ -12,7 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```bash
 uv sync --extra dev                  # 装依赖（Python 3.12 由 uv 管理）
-uv run pytest                        # 全量快速测试（约 8s，零模型零网络）
+uv run pytest                        # 全量快速测试（约 18s，零模型零网络）
 RAGDB_SLOW=1 uv run pytest -m slow   # 真实模型慢速测试（需模型已下载）
 uv run ruff check .                  # Lint
 uv run ragdb sync|search|serve|rebuild|status   # CLI（serve 常驻 = FastAPI + 30s 同步循环）

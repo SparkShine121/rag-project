@@ -194,7 +194,7 @@ rrf_k: int = 60
 {"recall_mode": "hybrid", "fts_index": "ready | missing | unknown"}
 ```
 
-`fts_ready` 为 `None` 时输出 `unknown`（尚未发生检索），不主动探测以免 health 产生副作用。`ragdb status` 直接透传 health 输出，无需改动。
+`fts_index` 三态与实现一致：`ready` 索引可用；`missing` 建索引失败或索引缺失（检索降级稠密）；`unknown` 本进程尚未完成判定——store 未构建，或已构建但 `fts_ready` 仍为 `None`（尚未发生首次混合检索）。health 不主动探测以免产生副作用。`ragdb status` 直接透传 health 输出，无需改动。
 
 ## 10. 测试计划
 
