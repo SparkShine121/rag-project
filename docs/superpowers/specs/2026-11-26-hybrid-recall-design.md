@@ -150,7 +150,7 @@ def search(query: str, top_k: int = 5, folder: str | None = None) -> str: ...
 
 `SearchResult` / `Hit` / `list_notes` 结构不变。
 
-> 注：REST 默认 `pydantic` 行为是忽略多余字段，会让旧调用方传 `tags` 时**静默**返回更宽的结果。此处显式改为 `extra="forbid"`，让错误可见（422）。这是本设计中唯一一处对外严格化，需在审阅时确认。
+> 注：REST 默认 `pydantic` 行为是忽略多余字段，会让旧调用方传 `tags` 时**静默**返回更宽的结果。此处显式改为 `extra="forbid"`，让错误可见（422）。这是本设计中唯一一处对外严格化，需在审阅时确认。MCP 侧不随此严格化：FastMCP 用 pydantic `arg_model.model_validate()` 校验参数，pydantic 默认 `extra="ignore"`，旧客户端传 `tags` 会被静默丢弃（见 §8）。
 
 ## 7. 配置
 
@@ -182,7 +182,7 @@ rrf_k: int = 60
 | `query=None`（如内部调用只给向量） | 自动走稠密分支 |
 | 并发首次检索 | `ensure_fts_index()` 加 `threading.Lock`，只建一次 |
 | REST 传 `tags` | 422 `validation_error`（`extra="forbid"`） |
-| MCP 传 `tags` | 工具签名无此参数，由 MCP 层拒绝未知参数 |
+| MCP 传 `tags` | 工具 `inputSchema` 不含 `tags`；FastMCP 用 pydantic `arg_model.model_validate()` 校验参数，pydantic 默认 `extra="ignore"`，旧客户端传入的 `tags` 被**静默丢弃**、不报错（mcp 1.30.0 实测）。与 REST 的严格化构成**已知且接受的差异**，本设计不额外加严 |
 
 **降级时结果仍正确**：稠密分支与 v1.3.2 行为完全一致。
 
@@ -228,7 +228,7 @@ rrf_k: int = 60
 
 - **无需 `ragdb rebuild`**：不新增列、不改 schema、不重嵌入；仅新增 FTS 索引（1234 行实测创建可忽略）。
 - 回滚：`recall_mode = "dense"` 即刻恢复 v1.3.2 行为；FTS 索引留在磁盘上无副作用。
-- `tags` 移除属**不可渐进**的接口收缩：外部 agent 需去掉该参数（MCP 侧会直接报未知参数，REST 侧 422）。
+- `tags` 移除属**不可渐进**的接口收缩：外部 agent 需去掉该参数（REST 侧传 `tags` → 422；MCP 侧因 SDK 忽略未知参数而静默丢弃、不报错——已知且接受的差异，见 §8）。
 
 ## 12. 风险
 
