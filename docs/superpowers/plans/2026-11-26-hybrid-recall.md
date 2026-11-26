@@ -831,3 +831,21 @@ cd "/Users/xuxu/Documents/Claude项目/RAG项目" && set -o pipefail && uv run r
 | §10 测试计划 | Task 2/3/4/5/6 全部用例 |
 | §11 迁移无需 rebuild | 手工验收的 `ragdb status` 步骤 |
 | §13 验收标准 | Task 6 Step 4 + 手工验收 |
+
+## 附录：执行与验收记录（2026-11-26）
+
+**实施结果**：6 个任务全部按 TDD 完成，逐任务独立评审；共 4 轮评审修复（Task 2 force 测试补强、Task 4 文档漂移、Task 5 health 副作用、Task 6 慢测判别力与文档）。全分支最终评审判定「需修复后合并」，6 条 Important 修复后复审通过并合并入 `dev`。
+
+**最终形态调整**（最终评审决定）：FTS 索引只由写者路径（`SyncEngine.run()`）构建；读路径只做只读探测并降级稠密；`rrf_k` 增加 `ge=1`；版本统一 0.1.4。
+
+**真实库验收（1234 chunk）**：已建 `content_idx` / `title_idx`，`fts_ready=True`。三条查询 dense vs hybrid 的 **top1 全部相同，未观察到改善**——这些查询 bge-m3 稠密已能答对，BM25 无发挥空间；未达本规格 §13 第 3 条「至少一条 dense 漏、hybrid 中」。另观察到 Q1「LangChain Agent 记忆机制」hybrid 返回 2 条而 dense 返回 3 条，融合后候选笔记多样性下降。结论：功能无回归、可随时用 `recall_mode = "dense"` 回滚；真实收益需用更难的字面型查询继续观察。
+
+**残余 backlog（合并后按需处理）**：
+- `engine.py` 在 `recall_mode=dense` 时仍会建 FTS 索引（无谓写）
+- 慢测的 `fts_ready is True` 在显式 ensure 后恒真，失去 hybrid 判别力
+- 扫描级失败早退的那轮不建索引（下一轮补）
+- 设计 §7 `rrf_k` 注释缺「最小 1」
+- 旧规格 148 行仍残留伪关键字 `VectorStore.search(recall_k=20)`
+- `_fts_index_names` 只按名字判定、不校验索引列
+- `unknown` 三态无日志，排障不可区分
+- 融合后候选多样性可调（`rrf_k` / `rerank_top_k`）
