@@ -222,43 +222,59 @@ class ModelHub:
         return None if self._last_used is None else self._clock() - self._last_used
 
     def maybe_unload(self, now: float | None = None) -> bool:
-        """空闲超过 TTL 且已加载过 → 释放权重并返回 True；否则 False。"""
-        if self._ttl_secs <= 0 or self._last_used is None:
+        """空闲超过 TTL 且已加载过 → 释放权重并返回 True；否则 False。
+
+        判定与释放都在锁内：避免「刚用完即卸载」的窄竞态，也保证 release 不与在飞调用重叠。
+        """
+        if self._ttl_secs <= 0:
             return False
-        now = self._clock() if now is None else now
-        idle = now - self._last_used
-        if idle <= self._ttl_secs:
-            return False
-        logger.warning("模型空闲 %.0fs 超过 TTL %ds，执行卸载", idle, self._ttl_secs)
-        self.release()
-        return True
+        with self._lock:
+            if self._last_used is None:
+                return False
+            now = self._clock() if now is None else now
+            idle = now - self._last_used
+            if idle <= self._ttl_secs:
+                return False
+            logger.warning("模型空闲 %.0fs 超过 TTL %ds，执行卸载", idle, self._ttl_secs)
+            self.release()
+            return True
 
     @property
     def embedder(self) -> Embedder:
-        if self._embedder is None:
-            if self._embedder_factory is not None:
-                self._embedder = self._embedder_factory(self._settings)
-            else:
-                s = self._settings
-                self._embedder = BGEM3Embedder(
-                    s.embed_model, s.device, s.dtype, s.embed_batch
-                )
-            self._embedder._on_use = self._touch
         if self._locked_embedder is None:
-            self._locked_embedder = _SerializedEmbedder(self._embedder, self._lock)
+            with self._lock:
+                if self._embedder is None:
+                    if self._embedder_factory is not None:
+                        self._embedder = self._embedder_factory(self._settings)
+                    else:
+                        s = self._settings
+                        self._embedder = BGEM3Embedder(
+                            s.embed_model, s.device, s.dtype, s.embed_batch
+                        )
+                    self._embedder._on_use = self._touch
+                if self._locked_embedder is None:
+                    self._locked_embedder = _SerializedEmbedder(
+                        self._embedder, self._lock
+                    )
         self._touch()
         return self._locked_embedder
 
     @property
     def reranker(self) -> Reranker:
-        if self._reranker is None:
-            if self._reranker_factory is not None:
-                self._reranker = self._reranker_factory(self._settings)
-            else:
-                s = self._settings
-                self._reranker = BGEM3Reranker(s.rerank_model, s.device, s.dtype)
-            self._reranker._on_use = self._touch
         if self._locked_reranker is None:
-            self._locked_reranker = _SerializedReranker(self._reranker, self._lock)
+            with self._lock:
+                if self._reranker is None:
+                    if self._reranker_factory is not None:
+                        self._reranker = self._reranker_factory(self._settings)
+                    else:
+                        s = self._settings
+                        self._reranker = BGEM3Reranker(
+                            s.rerank_model, s.device, s.dtype
+                        )
+                    self._reranker._on_use = self._touch
+                if self._locked_reranker is None:
+                    self._locked_reranker = _SerializedReranker(
+                        self._reranker, self._lock
+                    )
         self._touch()
         return self._locked_reranker

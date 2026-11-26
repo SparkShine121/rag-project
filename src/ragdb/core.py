@@ -10,6 +10,8 @@ from functools import cached_property
 
 from ragdb.config import Settings
 
+_HUB_BUILD_LOCK = threading.Lock()
+
 
 class InflightTracker:
     """在飞检索计数（线程安全）：REST 与 MCP 两通道共用的 supervised exit 安全阀（终审 S2）。"""
@@ -46,8 +48,15 @@ class Core:
         # serve/CLI/MCP 不得带病启动（终审 I3）；vault 校验移入工厂（终审 I5，
         # github-only 配置合法）。构建结果复用，避免重复建 httpx.Client（重审 N2）
         from ragdb.ingest.factory import build_connectors
+        from ragdb.models.hub import ModelHub
 
-        return cls(settings=settings, _connectors=build_connectors(settings))
+        core = cls(settings=settings, _connectors=build_connectors(settings))
+        # 单线程装配阶段预构建 hub：Python 3.12 的 cached_property 无锁，
+        # 并发首访会造出两个 hub（两把锁、两套模型），使模型互斥静默失效
+        core.__dict__["hub"] = ModelHub(
+            settings, ttl_secs=settings.unload_idle_secs
+        )
+        return core
 
     @cached_property
     def store(self):
@@ -89,7 +98,16 @@ class Core:
     def hub(self):
         from ragdb.models.hub import ModelHub
 
-        return ModelHub(self.settings, ttl_secs=self.settings.unload_idle_secs)
+        # 兜底：直接构造 Core（绕过 from_settings）时也要防并发双建
+        hub = self.__dict__.get("hub")
+        if hub is not None:
+            return hub
+        with _HUB_BUILD_LOCK:
+            hub = self.__dict__.get("hub")
+            if hub is None:
+                hub = ModelHub(self.settings, ttl_secs=self.settings.unload_idle_secs)
+                self.__dict__["hub"] = hub
+            return hub
 
     @cached_property
     def search_inflight(self) -> InflightTracker:

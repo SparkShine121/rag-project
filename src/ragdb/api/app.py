@@ -167,7 +167,9 @@ def create_app(core) -> FastAPI:
         return _error("internal_error", str(exc), 500)
 
     @app.post("/api/v1/search")
-    async def search(req: SearchRequest):
+    def search(req: SearchRequest):
+        # 同步 def：模型调用是阻塞的（且与同步线程共用一把锁），
+        # 放在线程池执行，避免卡住事件循环导致 health / MCP / TTL 巡检冻结
         with core.search_inflight.track():  # 与 MCP 通道共用计数（终审 S2）
             results = core.retriever.search(
                 req.query, top_k=req.top_k, folder=req.folder
@@ -188,7 +190,8 @@ def create_app(core) -> FastAPI:
                 "content": "\n\n".join(h.content for h in hits)}
 
     @app.post("/api/v1/sync")
-    async def sync(req: SyncRequest):
+    def sync(req: SyncRequest):
+        # 同步 def：同步是长阻塞操作（嵌入 + 写库），交线程池执行
         return asdict(core.engine.run(full=req.full))
 
     @app.get("/api/v1/health")
