@@ -12,9 +12,9 @@
 
 ## Global Constraints
 
-- 工作分支：`feature/hybrid-recall`（已从 `dev` 检出）。**不得直接提交到 `main`**（pre-commit hook 会拦截）。
+- 工作分支：worktree 分支 `worktree-hybrid-recall`（worktree 位于 `.claude/worktrees/hybrid-recall`，已快进到设计+计划提交）。**不得直接提交到 `main`**（pre-commit hook 会拦截）。
 - 所有命令先 `set -o pipefail`；**禁止**管道尾接 `| head`（SIGPIPE 误报，hook 会拦截）。
-- 测试零模型零网络：`uv run pytest`（约 8s）。真实模型用例只在 `RAGDB_SLOW=1 uv run pytest -m slow` 下跑。
+- 测试零模型零网络：`uv run pytest`（热启动约 18s；新 venv 首次冷启动约 148s，之后稳定）。真实模型用例只在 `RAGDB_SLOW=1 uv run pytest -m slow` 下跑。
 - 索引 API 只允许 `table.create_index(col, config=FTS(**VectorStore.FTS_TOKENIZER), name=...)`；`create_fts_index` 在 0.38 已废弃，禁止使用。
 - LanceDB 原生 FTS **只支持单列**；`content` 与 `title` 必须各建一个索引，禁止尝试传列表。
 - 分词参数写死：`base_tokenizer="ngram"`, `ngram_min_length=2`, `ngram_max_length=3`, `lower_case=True`, `stem=False`, `remove_stop_words=False`。
