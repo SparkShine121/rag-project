@@ -134,3 +134,27 @@ def test_effective_ingest_global_fallback():
     s = Settings.load(path=None)
     cfg = SourceConfig(name="a", type="folder", path="/tmp/x")
     assert s.effective_ingest(cfg) == s.ingest
+
+
+def test_recall_defaults():
+    s = Settings.load(path=None)
+    assert s.recall_mode == "hybrid"
+    assert s.rrf_k == 60
+
+
+def test_recall_toml_and_env_override(tmp_path: Path, monkeypatch):
+    cfg = tmp_path / "ragdb.toml"
+    cfg.write_text('recall_mode = "dense"\nrrf_k = 30\n', encoding="utf-8")
+    s = Settings.load(path=cfg)
+    assert s.recall_mode == "dense" and s.rrf_k == 30
+    monkeypatch.setenv("RAGDB_RRF_K", "10")
+    # RAGDB_ 环境变量优先于 toml（既有 load 语义）
+    assert Settings.load(path=cfg).rrf_k == 10
+    assert Settings.load(path=cfg).recall_mode == "dense"
+
+
+def test_recall_mode_rejects_unknown(tmp_path: Path):
+    cfg = tmp_path / "ragdb.toml"
+    cfg.write_text('recall_mode = "bm25"\n', encoding="utf-8")
+    with pytest.raises(ValidationError):
+        Settings.load(path=cfg)
