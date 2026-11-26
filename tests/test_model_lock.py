@@ -142,10 +142,12 @@ class TimedEmbedder(SlowEmbedder):
 
     def __init__(self, detector: Detector):
         super().__init__(detector, delay=0.2)
+        self.entered = threading.Event()
         self.embed_end = 0.0
         self.release_at = 0.0
 
     def embed(self, texts):
+        self.entered.set()
         out = super().embed(texts)
         self.embed_end = time.monotonic()
         return out
@@ -164,7 +166,7 @@ def test_release_waits_for_inflight_embed():
 
     worker = threading.Thread(target=lambda: emb.embed(["a"]))
     worker.start()
-    time.sleep(0.05)  # 确保 embed 已进入临界区
+    assert timed.entered.wait(1.0), "embed 未进入临界区"
     hub.release()
     worker.join()
 

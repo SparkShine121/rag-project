@@ -107,3 +107,33 @@ def test_sync_builds_fts_index_even_without_changes(tmp_path: Path):
     assert store._fts_index_names() == {"content_idx", "title_idx"}
     engine.run()  # 零变更轮仍确保索引可用
     assert store.fts_ready is True
+
+
+def test_concurrent_run_is_serialized(tmp_path: Path):
+    """后台同步循环（线程池）与 REST POST /sync 可能并发：必须串行成单写者。"""
+    import threading
+    import time
+
+    from ragdb.sync.engine import SyncReport
+
+    vault = make_vault(tmp_path)
+    engine, _, _, _ = _engine(vault, tmp_path)
+    state = {"active": 0, "max": 0}
+    lock = threading.Lock()
+
+    def slow_run(full: bool = False) -> SyncReport:
+        with lock:
+            state["active"] += 1
+            state["max"] = max(state["max"], state["active"])
+        time.sleep(0.1)
+        with lock:
+            state["active"] -= 1
+        return SyncReport()
+
+    engine._run = slow_run
+    threads = [threading.Thread(target=engine.run) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert state["max"] == 1

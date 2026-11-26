@@ -224,19 +224,23 @@ class ModelHub:
     def maybe_unload(self, now: float | None = None) -> bool:
         """空闲超过 TTL 且已加载过 → 释放权重并返回 True；否则 False。
 
-        判定与释放都在锁内：避免「刚用完即卸载」的窄竞态，也保证 release 不与在飞调用重叠。
+        空闲判定先用无锁快速路径（避免 TTL 巡检去抢可能被长嵌入占用的模型锁），
+        超过阈值后再入锁复查，防止「等锁期间刚被使用却仍卸载」。
         """
-        if self._ttl_secs <= 0:
+        if self._ttl_secs <= 0 or self._last_used is None:
+            return False
+        now = self._clock() if now is None else now
+        if now - self._last_used <= self._ttl_secs:
             return False
         with self._lock:
             if self._last_used is None:
                 return False
             now = self._clock() if now is None else now
-            idle = now - self._last_used
-            if idle <= self._ttl_secs:
+            if now - self._last_used <= self._ttl_secs:
                 return False
+            idle = now - self._last_used
             logger.warning("模型空闲 %.0fs 超过 TTL %ds，执行卸载", idle, self._ttl_secs)
-            self.release()
+            self.release()  # _lock 为 RLock，可重入
             return True
 
     @property

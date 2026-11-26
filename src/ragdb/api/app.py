@@ -136,7 +136,8 @@ def create_app(core) -> FastAPI:
                                 # 硬退出绕开 SIGTERM 优雅关闭的已知挂起；
                                 # fcntl 锁随进程死亡自动释放，SQLite 崩溃安全
                                 os._exit(0)
-                            core.hub.maybe_unload()  # TTL 空闲卸载检查（v1.3，无监督路径）
+                            # 卸载会抢模型锁，交线程池执行，避免冻住事件循环
+                            await asyncio.to_thread(core.hub.maybe_unload)
                         except Exception:  # 循环不退出
                             logger.exception("后台同步失败")
                         await asyncio.sleep(core.settings.interval_secs)
