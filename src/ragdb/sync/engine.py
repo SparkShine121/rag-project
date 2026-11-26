@@ -22,6 +22,9 @@ class SyncReport:
     duration: float = 0.0
 
 
+_RUN_LOCK = threading.Lock()  # 进程级单写者：后台循环与 REST /sync 共用
+
+
 def _empty_vecs(embedder, n: int) -> np.ndarray:
     return np.zeros((n, embedder.dim), dtype="float32")
 
@@ -35,11 +38,11 @@ class SyncEngine:
         self._state = state
         self._chunker = chunker
         self._pipeline = pipeline  # v1.2 多类型分发；None = 仅 md（兼容）
-        # 同一进程内只允许一个同步在跑：后台循环（线程池）与 REST POST /sync 可能并发
-        self._run_lock = threading.Lock()
 
     def run(self, full: bool = False) -> SyncReport:
-        with self._run_lock:
+        # 模块级单例锁：即使 Core.engine 被并发双建（cached_property 无锁），
+        # 两个实例也共用同一把锁，单写者语义不丢
+        with _RUN_LOCK:
             return self._run(full)
 
     def _run(self, full: bool = False) -> SyncReport:

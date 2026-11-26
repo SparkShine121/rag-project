@@ -131,9 +131,18 @@ def test_concurrent_run_is_serialized(tmp_path: Path):
         return SyncReport()
 
     engine._run = slow_run
-    threads = [threading.Thread(target=engine.run) for _ in range(2)]
+    errors: list[BaseException] = []
+
+    def worker():
+        try:
+            engine.run()
+        except BaseException as exc:  # noqa: BLE001 —— 线程异常回传主线程
+            errors.append(exc)
+
+    threads = [threading.Thread(target=worker) for _ in range(2)]
     for t in threads:
         t.start()
     for t in threads:
         t.join()
+    assert not errors, errors
     assert state["max"] == 1
