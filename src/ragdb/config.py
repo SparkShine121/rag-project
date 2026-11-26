@@ -72,9 +72,9 @@ class Settings(BaseSettings):
     interval_secs: int = 30
     recall_k: int = 20
     top_k: int = 5
-    rerank_top_k: int = 5  # 交叉编码只精排稠密分前 N 名（M4 实测约 100ms/对；5→0.7-1.2s，10→2.4s）
+    rerank_top_k: int = 5  # 交叉编码只精排召回分前 N 名（混合模式下为 RRF 融合分；M4 实测约 100ms/对；5→0.7-1.2s，10→2.4s）
     recall_mode: Literal["hybrid", "dense"] = "hybrid"
-    rrf_k: int = 60
+    rrf_k: int = Field(default=60, ge=1)
     sources: list[SourceConfig] = Field(default_factory=list)
     ingest: IngestConfig = Field(default_factory=IngestConfig)
     token_budget: int = 3000

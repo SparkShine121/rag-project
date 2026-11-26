@@ -21,7 +21,7 @@
 
 1. 中文关键词型查询（如「混合检索」「LangChain Agent」）能召回仅靠稠密向量会漏的块，且由精排保证 top1 正确。
 2. 索引缺失、创建失败、查询无 FTS 词元时，检索链路**不抛异常**，退化为纯稠密且结果可用。
-3. 不再需要 `ragdb rebuild` 即可启用新的召回方式；已有 1234 行库升级后首次检索自动可用。
+3. 不再需要 `ragdb rebuild` 即可启用新的召回方式；已有 1234 行库升级后由写者路径（serve/sync）首轮同步建好索引，检索即可用混合。
 4. 全量快速测试 + 一条真实模型慢测通过。
 
 ## 3. 非目标（YAGNI）
@@ -41,7 +41,7 @@
 | 1 | 中文分词器 | `base_tokenizer="ngram"`, `ngram_min_length=2`, `ngram_max_length=3` | `jieba/default`、`lindera/*` | 后者是**模型文件型**分词器，需把词表放进 Lance 语言模型目录并跨机器重复配置；ngram 零额外依赖，实测中文查询「混合检索」命中目标块（3.89 vs 无关块 0.50） |
 | 2 | FTS 索引列 | `content` + `title`，**每列一个 FTS 索引**（`content_idx`、`title_idx`） | 只索引 `content` | 实测标题几乎从不出现在正文中（1234 个 chunk 里仅 1 个），只索引 content 会丢掉最典型的 BM25 命中场景。LanceDB 0.38 的原生 FTS **只支持单列**（多列入参会报错），但多个单列索引可共存，且不带 `fts_columns` 时查询默认合并全部索引——实测标题命中与正文命中同时返回 |
 | 3 | 融合算法 | `RRFReranker(K=60)`, `normalize="rank"` | `LinearCombinationReranker` | 向量距离与 BM25 分尺度不可比，线性组合需按查询分布调权重；RRF 只用排名，参数仅 K 一个 |
-| 4 | 索引缺失时 | 首次检索时**同步**建索引（实测 1234 行耗时毫秒级）；失败则本次及后续降级 dense，只记一次 warning | 启动阻塞建索引 / 后台线程建 / 直接降级 / 要求手动 `rebuild` | 启动不阻塞；升级路径零操作；失败不致命。不用后台线程是因为首次检索要么等索引就绪、要么当场降级，后台线程只增加状态复杂度 |
+| 4 | 索引缺失时 | **写者路径**（`sync` / `serve` 同步循环）每轮同步校验并补齐索引；读路径只读探测，缺失即降级 dense | 读路径懒建 / 启动阻塞建 / 后台线程建 / 要求手动 `rebuild` | 单写者边界不被读路径跨越；启动不阻塞；升级后首轮 sync 零操作建好；失败不致命。不用后台线程是因为同步循环本身已按周期运行，另起线程只增加状态复杂度 |
 | 5 | 检索侧 `tags` | **删除** | 修正为 `array_has` 前置过滤 | 见下方量化 |
 
 **决策 5 的量化依据**（真实索引，1234 个 chunk / 22 个标签）：
@@ -92,12 +92,14 @@ Retriever.search(query, top_k, folder)
 | 时机 | 行为 |
 |---|---|
 | `VectorStore.__init__` | 不建索引、不阻塞启动；`fts_ready` 初始为 `None`（未知） |
-| 首次 `search()` 且 `recall_mode="hybrid"` | 调 `ensure_fts_index()`：两列索引都在则置 `True`；缺哪列建哪列；异常则 `False` |
+| 写者路径：`sync` / `serve` 同步循环 | 每轮结束（含零变更）调用 `ensure_fts_index()`：两列齐全则置 `True`；缺哪列建哪列；异常则 `False`（只告警一次）。升级后首轮 sync 即建好索引 |
+| 读路径：MCP / REST / CLI `search` | 只调 `_probe_fts_index()` 只读探测，**绝不创建索引**；索引不齐或探测异常则本次及后续降级 dense |
 | `sync` 增量写入后 | **不重建**：lancedb 0.38 的 FTS 会补扫未索引片段（实测 add / delete+add 后均能命中新内容） |
 | `rebuild` | 无需特殊处理，索引随表持续有效 |
 | 手工强制重建 | `ensure_fts_index(force=True)`：先删两个索引再重建（仅供测试/排障，不暴露 CLI） |
+| health `fts_index` | **进程内**状态：写者路径构建后为 `ready`；只读探测到两列齐全为 `ready`、缺失为 `missing`；进程尚未触发任何探测/构建为 `unknown` |
 
-索引存在性判定：`table.list_indices()` 中出现 `index_type == "FTS"` 且 `name in {"content_idx", "title_idx"}`；**两者齐全**才算 `fts_ready=True`。只缺其一时补建缺失的那个，不整表重建。
+索引存在性判定：`table.list_indices()` 中出现 `index_type == "FTS"` 且 `name in {"content_idx", "title_idx"}`；**两者齐全**才算 `fts_ready=True`。写者路径只补建缺失的那个，不整表重建；读路径仅用同一判定做只读探测。读路径的 `_probe_fts_index()` 只读取 `fts_ready`，不改变磁盘状态。
 
 ## 6. 接口变更（精确签名）
 
@@ -125,6 +127,7 @@ class VectorStore:
                folder: str | None = None) -> list[Hit]: ...
 ```
 
+- `ensure_fts_index()` **仅写者路径**（sync / serve 同步）调用；读路径只用 `_probe_fts_index()` 只读探测，绝不写索引。
 - `query is None` 或 `recall_mode == "dense"` 或 `fts_ready is False` → 走稠密分支（与现有行为一致）。
 - 混合分支结果的 `_relevance_score` 写入 `Hit.score_dense`；稠密分支仍为 `1/(1+distance)`。
 
@@ -176,11 +179,12 @@ rrf_k: int = 60
 
 | 场景 | 行为 |
 |---|---|
-| FTS 索引不存在 | `ensure_fts_index()` 创建一次；成功则本次即用混合，失败则本次+后续降级 dense |
-| 建索引抛异常 | `logger.warning("FTS 索引不可用，降级为稠密召回: %s", exc)` 只记一次（`_fts_warned` 标志），检索不失败 |
+| FTS 索引不存在（读路径） | `_probe_fts_index()` 只读探测；缺失则本次及后续降级 dense，**不创建索引**；索引由写者路径（sync / serve）构建 |
+| 写者建索引抛异常 | `ensure_fts_index()` 告警一次（`_fts_warned` 标志），置 `False`；检索不失败 |
+| 混合查询执行期异常（索引损坏等） | 告警一次，置 `_fts_ready=False`，**本次回退稠密**，不抛出 |
 | 查询无有效词元（纯标点/单字符） | FTS 腿返回空排名，RRF 仅用稠密腿（实测不抛异常） |
 | `query=None`（如内部调用只给向量） | 自动走稠密分支 |
-| 并发首次检索 | `ensure_fts_index()` 加 `threading.Lock`，只建一次 |
+| 写者路径并发/重复同步 | `ensure_fts_index()` 加 `threading.Lock`，进程内只建一次；读路径不写索引，不存在读路径并发建索引 |
 | REST 传 `tags` | 422 `validation_error`（`extra="forbid"`） |
 | MCP 传 `tags` | 工具 `inputSchema` 不含 `tags`；FastMCP 用 pydantic `arg_model.model_validate()` 校验参数，pydantic 默认 `extra="ignore"`，旧客户端传入的 `tags` 被**静默丢弃**、不报错（mcp 1.30.0 实测）。与 REST 的严格化构成**已知且接受的差异**，本设计不额外加严 |
 
@@ -194,7 +198,7 @@ rrf_k: int = 60
 {"recall_mode": "hybrid", "fts_index": "ready | missing | unknown"}
 ```
 
-`fts_index` 三态与实现一致：`ready` 索引可用；`missing` 建索引失败或索引缺失（检索降级稠密）；`unknown` 本进程尚未完成判定——store 未构建，或已构建但 `fts_ready` 仍为 `None`（尚未发生首次混合检索）。health 不主动探测以免产生副作用。`ragdb status` 直接透传 health 输出，无需改动。
+`fts_index` 是**进程内**状态：`ready` 索引可用（本进程写者路径已构建，或只读探测到两列齐全）；`missing` 本进程探测到索引缺失或构建失败（检索降级稠密）；`unknown` 本进程尚未完成判定——store 未构建，或已构建但 `fts_ready` 仍为 `None`（尚未发生 sync 或混合检索探测）。health 不主动探测以免产生副作用。`ragdb status` 直接透传 health 输出；serve 未运行时其本地分支不显示该字段。
 
 ## 10. 测试计划
 
@@ -204,10 +208,12 @@ rrf_k: int = 60
 |---|---|---|
 | 混合召回命中关键词 | `tests/test_vector_store.py` | 真实临时 lancedb 表 + FTS 索引；中文查询「混合检索」的 target 块排第一 |
 | dense 模式不建/不用 FTS | 同上 | `recall_mode="dense"` 后 `fts_ready` 保持 `None`，`list_indices()` 无 FTS |
-| 索引缺失自动创建 | 同上 | 首次 `search` 后 `fts_ready is True`，`list_indices()` 同时含 `content_idx` 与 `title_idx` |
-| 只缺一列时补建 | 同上 | 先只建 `content_idx`，`search` 后补出 `title_idx`，且不重复建已有的 |
+| 索引缺失时读路径只探测 | 同上 | 无 FTS 索引时 `search(query=...)` 后 `list_indices()` 无 FTS，结果来自稠密 |
+| 写者路径建索引 | 同上 | `SyncEngine.run()`（含零变更轮）后 `fts_ready is True`，`list_indices()` 同时含 `content_idx` 与 `title_idx` |
+| 只缺一列时补建 | 同上 | 先只建 `content_idx`，`ensure_fts_index()` 后补出 `title_idx`，且不重复建已有的 |
 | 仅标题命中也召回 | 同上 | 构造正文无该词、标题含该词的块，hybrid 能召回它 |
 | 建索引失败降级 | 同上 | monkeypatch `create_index` 抛异常 → 不抛错、结果来自稠密、`fts_ready is False` |
+| 混合查询执行期异常降级 | 同上 | hybrid 查询抛异常 → 告警一次、本次回退稠密、`fts_ready is False` |
 | folder 前置过滤在混合模式下生效 | 同上 | 带 folder 时域外块不被召回（两条腿都受限） |
 | `rrf_k` 透传 | 同上 | 构造 `VectorStore(rrf_k=1)` 检索不报错且返回结果 |
 | query 透传 | `tests/test_retriever.py` | FakeStore 记录 `query`，断言与入参一致 |
@@ -242,8 +248,8 @@ rrf_k: int = 60
 
 ## 13. 验收标准
 
-1. `uv run pytest` 全绿（含 §10.1 新增的 11 项断言）。
+1. `uv run pytest` 全绿（含 §10.1 的混合召回/索引生命周期断言）。
 2. `RAGDB_SLOW=1 uv run pytest -m slow` 的真实模型用例通过。
 3. 手工三条查询：`hybrid` 的 top3 不差于 `dense`，且至少一条出现「dense 漏、hybrid 中」的改善。
-4. 新装/升级路径：无 FTS 索引的库首次 `search` 后 `health.fts_index == "ready"`。
+4. 新装/升级路径：serve 运行并完成至少一轮 sync 后，`/api/v1/health` 的 `fts_index == "ready"`（写者进程内）；serve 未运行时 `ragdb status` 走本地分支不显示该字段，CLI 检索在无索引时退化为稠密。
 5. `POST /api/v1/search` 传 `tags` 返回 422；MCP `search` 工具签名不含 `tags`。

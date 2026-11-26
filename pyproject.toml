@@ -1,6 +1,6 @@
 [project]
 name = "ragdb"
-version = "0.1.0"
+version = "0.1.4"
 description = "个人 RAG 数据库：Obsidian 向量化检索，MCP/HTTP 多 agent 接入"
 requires-python = ">=3.12,<3.13"
 dependencies = [

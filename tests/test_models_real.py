@@ -34,7 +34,7 @@ def test_real_reranker_prefers_relevant():
 
 
 def test_real_hybrid_recall_identifier(tmp_path):
-    """hybrid 端到端链路 + FTS 懒建：query 原文透传，首次检索懒建双列索引。
+    """hybrid 端到端链路：写者路径显式建索引，query 原文透传。
 
     只验证链路可跑通与目标块排第一，不声称 BM25 相对稠密的提升
     （本 fixture 稠密亦可命中；真实库对照见手工验收）。
@@ -51,7 +51,8 @@ def test_real_hybrid_recall_identifier(tmp_path):
         Chunk("b.md", "水果", 0, "h", "苹果是一种水果，适合饭后食用", 15, []),
     ]
     store.upsert(docs, emb.embed([d.content for d in docs]))
+    assert store.ensure_fts_index() is True  # 写者路径显式建索引
     hits = store.search(emb.embed_query("BGEM3FlagModel"), k=2,
                         query="BGEM3FlagModel")
-    assert store.fts_ready is True  # ensure_fts_index 仅在 hybrid 分支调用
+    assert store.fts_ready is True
     assert hits and hits[0].source_id == "a.md"

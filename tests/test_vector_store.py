@@ -207,6 +207,7 @@ def test_hybrid_lifts_keyword_match(tmp_path: Path):
     other = Chunk("other.md", "其他", 0, "h", "完全无关内容", 6, [])
     store.upsert([kw], _unit(DIM, 0)[None, :])
     store.upsert([other], _unit(DIM, 1)[None, :])
+    assert store.ensure_fts_index() is True  # 写者路径预建索引
     # 查询向量更接近 other（稠密会先排 other），但关键词只命中 kw
     hits = store.search(_unit(DIM, 1), k=2, query="混合检索")
     assert hits[0].source_id == "kw.md"
@@ -219,6 +220,7 @@ def test_hybrid_matches_title_only(tmp_path: Path):
     decoy = Chunk("d.md", "无关", 0, "h", "无关正文", 4, [])
     store.upsert([titled], _unit(DIM, 0)[None, :])
     store.upsert([decoy], _unit(DIM, 1)[None, :])
+    assert store.ensure_fts_index() is True  # 写者路径预建索引
     hits = store.search(_unit(DIM, 1), k=2, query="混合检索")
     assert hits[0].source_id == "t.md"
 
@@ -229,6 +231,7 @@ def test_hybrid_respects_folder_prefilter(tmp_path: Path):
     outside = Chunk("其它/外.md", "外", 0, "h", "混合检索", 4, [])
     store.upsert([inside], _unit(DIM, 0)[None, :])
     store.upsert([outside], _unit(DIM, 1)[None, :])
+    assert store.ensure_fts_index() is True  # 写者路径预建索引
     hits = store.search(_unit(DIM, 1), k=5, query="混合检索", folder="目录/")
     assert {h.source_id for h in hits} == {"目录/内.md"}
 
@@ -249,6 +252,16 @@ def test_search_without_query_stays_dense(tmp_path: Path):
     assert store._fts_index_names() == set()
 
 
+def test_hybrid_search_without_index_degrades_read_only(tmp_path: Path):
+    """读路径只探测不建索引：索引不存在时不得产生任何 FTS 索引。"""
+    store = _store_hybrid(tmp_path)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    hits = store.search(_unit(DIM, 0), k=1, query="混合检索")
+    assert store._fts_index_names() == set()  # 绝不创建索引
+    assert store.fts_ready is False  # 只读探测结果：缺失
+    assert [h.source_id for h in hits] == ["a.md"]  # 稠密结果仍返回
+
+
 def test_hybrid_falls_back_when_index_fails(tmp_path: Path, monkeypatch):
     store = _store_hybrid(tmp_path)
     store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
@@ -257,6 +270,35 @@ def test_hybrid_falls_back_when_index_fails(tmp_path: Path, monkeypatch):
         raise RuntimeError("index boom")
 
     monkeypatch.setattr(store._table, "create_index", boom)
+    assert store.ensure_fts_index() is False  # 写者建索引失败
     hits = store.search(_unit(DIM, 0), k=1, query="混合检索")
     assert [h.source_id for h in hits] == ["a.md"]  # 稠密结果仍返回
     assert store.fts_ready is False
+
+
+def test_hybrid_query_failure_degrades_and_warns_once(
+    tmp_path: Path, monkeypatch, caplog
+):
+    """执行期异常（索引损坏等）只告警一次并本次回退稠密，不抛异常。"""
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="ragdb.store")
+    store = _store_hybrid(tmp_path)
+    store.upsert([_chunk("a.md", 0, "混合检索")], _unit(DIM, 0)[None, :])
+    assert store.ensure_fts_index() is True
+
+    orig_search = store._table.search
+
+    def flaky(*args, **kwargs):
+        if kwargs.get("query_type") == "hybrid":
+            raise RuntimeError("index corrupt")
+        return orig_search(*args, **kwargs)
+
+    monkeypatch.setattr(store._table, "search", flaky)
+    hits = store.search(_unit(DIM, 0), k=1, query="混合检索")
+    assert [h.source_id for h in hits] == ["a.md"]  # 本次回退稠密
+    assert store.fts_ready is False
+    hits2 = store.search(_unit(DIM, 0), k=1, query="混合检索")
+    assert [h.source_id for h in hits2] == ["a.md"]  # 后续持续稠密
+    warnings = [r for r in caplog.records if "FTS 索引不可用" in r.message]
+    assert len(warnings) == 1  # 只告警一次

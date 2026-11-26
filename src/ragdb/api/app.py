@@ -152,7 +152,7 @@ def create_app(core) -> FastAPI:
                 fcntl.flock(lock_file, fcntl.LOCK_UN)
                 lock_file.close()
 
-    app = FastAPI(title="ragdb", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="ragdb", version="0.1.4", lifespan=lifespan)
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):

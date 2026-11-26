@@ -38,7 +38,8 @@ class Retriever:
         )
         if not hits:
             return []
-        # 交叉编码昂贵（M4 实测约 100ms/对）：只对稠密分前 rerank_top_k 精排
+        # 交叉编码昂贵（M4 实测约 100ms/对）：只对召回分前 rerank_top_k 精排
+        # （混合模式下该分数为 RRF 融合分）
         candidates = hits[: self._rerank_top_k]
         scores = self._reranker.rerank(query, [h.content for h in candidates])
         ranked = sorted(

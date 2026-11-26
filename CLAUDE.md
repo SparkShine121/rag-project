@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 项目定位
 
-个人 RAG 数据库（ragdb v0.1.0）：Obsidian 知识库向量化检索，经 stdio MCP + Streamable HTTP MCP + localhost REST 三通道供 Claude/OpenClaw/Hermes 等多 agent 只读调用。
+个人 RAG 数据库（ragdb v0.1.4）：Obsidian 知识库向量化检索，经 stdio MCP + Streamable HTTP MCP + localhost REST 三通道供 Claude/OpenClaw/Hermes 等多 agent 只读调用。
 
 ## 常用命令
 

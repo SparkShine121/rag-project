@@ -15,3 +15,19 @@ def test_store_dim_derived_from_embedder(tmp_path: Path):
     core = Core.from_settings(settings)
     core.__dict__["embedder"] = FakeEmbedder(dim=8)
     assert core.store.dim == 8
+
+
+def test_store_gets_recall_config_from_settings(tmp_path: Path):
+    """关键装配点：非默认 recall_mode / rrf_k 必须真正透传到 VectorStore。"""
+    settings = Settings.load(path=None).model_copy(
+        update={
+            "data_dir": tmp_path,
+            "vault_path": tmp_path,
+            "recall_mode": "dense",
+            "rrf_k": 7,
+        }
+    )
+    core = Core.from_settings(settings)
+    core.__dict__["embedder"] = FakeEmbedder(dim=8)
+    assert core.store._mode == "dense"
+    assert core.store._rrf_k == 7

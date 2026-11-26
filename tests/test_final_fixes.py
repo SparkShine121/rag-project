@@ -108,7 +108,7 @@ def test_cli_config_flag_and_topk(tmp_path: Path, monkeypatch, capsys):
     seen = {}
 
     class StubRetriever:
-        def search(self, query, *, top_k=None, folder=None, tags=None):
+        def search(self, query, *, top_k=None, folder=None):
             seen["top_k"] = top_k
             return []
 

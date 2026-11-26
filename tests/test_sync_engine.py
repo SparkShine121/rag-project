@@ -96,3 +96,14 @@ def test_full_rebuild(tmp_path: Path):
     report = engine.run(full=True)
     assert report.added == 5
     assert len(state.get_all()) == 5 and store.count() > 0
+
+
+def test_sync_builds_fts_index_even_without_changes(tmp_path: Path):
+    """索引构建权归写者：首轮与零变更轮都必须确保双列 FTS 索引。"""
+    vault = make_vault(tmp_path)
+    engine, _, store, _ = _engine(vault, tmp_path)
+    engine.run()
+    assert store.fts_ready is True
+    assert store._fts_index_names() == {"content_idx", "title_idx"}
+    engine.run()  # 零变更轮仍确保索引可用
+    assert store.fts_ready is True

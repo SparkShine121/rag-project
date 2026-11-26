@@ -136,13 +136,17 @@ def test_effective_ingest_global_fallback():
     assert s.effective_ingest(cfg) == s.ingest
 
 
-def test_recall_defaults():
+def test_recall_defaults(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RAGDB_RECALL_MODE", raising=False)
+    monkeypatch.delenv("RAGDB_RRF_K", raising=False)
     s = Settings.load(path=None)
     assert s.recall_mode == "hybrid"
     assert s.rrf_k == 60
 
 
 def test_recall_toml_and_env_override(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("RAGDB_RECALL_MODE", raising=False)
+    monkeypatch.delenv("RAGDB_RRF_K", raising=False)
     cfg = tmp_path / "ragdb.toml"
     cfg.write_text('recall_mode = "dense"\nrrf_k = 30\n', encoding="utf-8")
     s = Settings.load(path=cfg)
@@ -153,8 +157,21 @@ def test_recall_toml_and_env_override(tmp_path: Path, monkeypatch):
     assert Settings.load(path=cfg).recall_mode == "dense"
 
 
-def test_recall_mode_rejects_unknown(tmp_path: Path):
+def test_recall_mode_rejects_unknown(tmp_path: Path, monkeypatch):
+    monkeypatch.delenv("RAGDB_RECALL_MODE", raising=False)
+    monkeypatch.delenv("RAGDB_RRF_K", raising=False)
     cfg = tmp_path / "ragdb.toml"
     cfg.write_text('recall_mode = "bm25"\n', encoding="utf-8")
     with pytest.raises(ValidationError):
         Settings.load(path=cfg)
+
+
+def test_rrf_k_rejects_nonpositive(tmp_path: Path, monkeypatch):
+    """rrf_k=0/-1 会让 RRFReranker 在检索期抛异常 → 必须在配置期拒绝。"""
+    monkeypatch.delenv("RAGDB_RECALL_MODE", raising=False)
+    monkeypatch.delenv("RAGDB_RRF_K", raising=False)
+    for bad in (0, -1):
+        cfg = tmp_path / f"ragdb-{bad}.toml"
+        cfg.write_text(f"rrf_k = {bad}\n", encoding="utf-8")
+        with pytest.raises(ValidationError):
+            Settings.load(path=cfg)

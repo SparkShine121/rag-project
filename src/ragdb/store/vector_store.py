@@ -94,8 +94,27 @@ class VectorStore:
     def _fts_index_names(self) -> set[str]:
         return {i.name for i in self._table.list_indices() if i.index_type == "FTS"}
 
+    def _probe_fts_index(self) -> bool:
+        """只读探测两列 FTS 索引是否齐全；绝不创建索引（读路径唯一入口）。
+
+        结果写入 ``self._fts_ready``；探测异常同样降级，不让检索失败。
+        """
+        try:
+            existing = self._fts_index_names()
+        except Exception as exc:  # noqa: BLE001 —— 探测失败不致命，降级稠密
+            existing = set()
+            if not self._fts_warned:
+                logger.warning("FTS 索引不可用，降级为稠密召回: %s", exc)
+                self._fts_warned = True
+        self._fts_ready = set(self.FTS_INDEXES.values()) <= existing
+        return self._fts_ready
+
     def ensure_fts_index(self, *, force: bool = False) -> bool:
-        """懒建 content/title 两个 FTS 索引；失败只告警一次并降级，不抛异常。"""
+        """仅在写者路径（sync / serve 同步）调用，确保两个 FTS 索引存在。
+
+        读路径（MCP / REST / CLI search）只用 ``_probe_fts_index`` 只读探测，
+        不得调用本方法。失败只告警一次并降级，不抛异常。
+        """
         with self._fts_lock:
             try:
                 existing = self._fts_index_names()
@@ -196,19 +215,28 @@ class VectorStore:
         conds = self._filter_conditions(source_type=source_type, folder=folder)
         if self._mode == "hybrid" and query:
             if self._fts_ready is None:
-                self.ensure_fts_index()
+                self._probe_fts_index()
             if self._fts_ready:
-                builder = self._table.search(query_type="hybrid").vector(q).text(query)
-                if conds:
-                    builder = builder.where(" AND ".join(conds), prefilter=True)
-                rows = (
-                    builder.rerank(RRFReranker(K=self._rrf_k), normalize="rank")
-                    .limit(k).to_list()
-                )
-                return [
-                    self._hit_of(r, float(r.get("_relevance_score", 0.0)))
-                    for r in rows
-                ]
+                try:
+                    builder = (
+                        self._table.search(query_type="hybrid")
+                        .vector(q).text(query)
+                    )
+                    if conds:
+                        builder = builder.where(" AND ".join(conds), prefilter=True)
+                    rows = (
+                        builder.rerank(RRFReranker(K=self._rrf_k), normalize="rank")
+                        .limit(k).to_list()
+                    )
+                    return [
+                        self._hit_of(r, float(r.get("_relevance_score", 0.0)))
+                        for r in rows
+                    ]
+                except Exception as exc:  # noqa: BLE001 —— 执行期异常本次降级稠密
+                    if not self._fts_warned:
+                        logger.warning("FTS 索引不可用，降级为稠密召回: %s", exc)
+                        self._fts_warned = True
+                    self._fts_ready = False
         builder = self._table.search(q).limit(k)
         if conds:
             builder = builder.where(" AND ".join(conds), prefilter=True)

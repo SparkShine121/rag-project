@@ -125,5 +125,7 @@ class SyncEngine:
                 report.failed.append((sid, str(e)))
 
         self._state.set_meta("last_sync_at", datetime.now(UTC).isoformat())
+        # 索引构建权归写者：即使本轮零变更也确保索引存在（升级后首轮 sync 建好）
+        self._store.ensure_fts_index()
         report.duration = time.perf_counter() - t0
         return report

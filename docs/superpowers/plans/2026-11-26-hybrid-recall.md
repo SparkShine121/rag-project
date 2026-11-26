@@ -2,6 +2,8 @@
 
 > **For agentic workers:** 用 dev-workflow 阶段四（TDD 实现）逐任务执行本计划。步骤用 checkbox（`- [ ]`）语法跟踪。每个任务先写失败测试、看到真失败，再写最小实现。
 
+> **执行后修订（最终评审，2026-11-26）：** 索引构建权已移到写者路径——`SyncEngine.run()` 每轮（含零变更轮）调用 `ensure_fts_index()`；读路径（MCP / REST / CLI search）只用 `_probe_fts_index()` 只读探测、绝不建索引，索引缺失时降级纯稠密。本文任务正文中「首次 `search()` 懒建索引」的旧描述均以此修订为准；验收口径见文末「手工验收」。
+
 **Goal:** 把召回从纯稠密向量改为 dense + BM25（ngram 分词，content/title 双列）+ RRF 融合，并移除检索侧的 tags 过滤参数。
 
 **Architecture:** 索引与检索都在 `VectorStore` 内完成：`ensure_fts_index()` 懒建两个单列 FTS 索引，`search()` 在 `recall_mode="hybrid"` 且索引就绪时走 LanceDB 原生 hybrid 查询，否则退回现有稠密路径。`Retriever` 只多透传一个 `query`；REST/MCP 两层收缩掉 `tags` 入参。
@@ -803,13 +805,15 @@ cd "/Users/xuxu/Documents/Claude项目/RAG项目" && set -o pipefail && RAGDB_RE
 
 再跑一次不带环境变量的 hybrid 版本，对比三条查询的 top3：`LangChain Agent 记忆机制`、`BGEM3FlagModel`、`独立开发 接单`。至少一条应出现「dense 漏、hybrid 中」的改善；`hybrid` 的 top1 不得比 `dense` 更差。
 
-首次对真实库检索时确认自动建索引：
+> 前提：CLI 对比检索前，必须已由 serve 或 `ragdb sync` 完成至少一轮 sync（写者路径建好索引）；否则读路径按设计只探测、无索引即降级稠密，hybrid 与 dense 结果相同。
+
+索引由写者路径构建，验收必须在 serve 运行并完成至少一轮 sync 后查看 health：
 
 ```bash
 cd "/Users/xuxu/Documents/Claude项目/RAG项目" && set -o pipefail && uv run ragdb status
 ```
 
-预期 `health` 输出中 `recall_mode == "hybrid"`、`fts_index` 在首次检索后为 `"ready"`。
+预期（serve 进程内）：`recall_mode == "hybrid"`、`fts_index == "ready"`。serve 未运行时 `ragdb status` 走本地分支，不显示 `fts_index` 字段；此时 CLI 检索在无索引时退化为稠密，属预期降级。**不得**再以「首次 search 后 `fts_index == "ready"`」作为验收口径。
 
 ## 规格覆盖自检
 
