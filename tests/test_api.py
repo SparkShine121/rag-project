@@ -67,6 +67,18 @@ def test_search_rejects_removed_tags_field(client):
     resp = tc.post("/api/v1/search", json={"query": "测试", "tags": ["RAG"]})
     assert resp.status_code == 422
     assert resp.json()["error"]["code"] == "validation_error"
+    assert "tags" in resp.text  # 错误需定位到被移除的 tags 字段
+
+
+def test_core_search_signatures_have_no_tags():
+    """签名契约：检索侧 tags 已移除，Retriever/VectorStore 两层都不得再声明。"""
+    import inspect
+
+    from ragdb.retrieve.retriever import Retriever
+    from ragdb.store.vector_store import VectorStore
+
+    for fn in (Retriever.search, VectorStore.search):
+        assert "tags" not in inspect.signature(fn).parameters
 
 
 def test_search_invalid_body(client):

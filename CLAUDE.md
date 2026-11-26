@@ -22,7 +22,7 @@ uv run ragdb-mcp                     # stdio MCP 服务器（Claude 配置指向
 ## 架构一分钟版
 
 - **薄壳原则**：`api/`（REST+`/mcp` 挂载）、`mcp_server.py`（stdio）、`cli.py` 三壳共享核心库；装配点 `core.py`（cached_property 惰性构建）。
-- **核心链**：`ingest`（ObsidianConnector→Parser→Chunker）→ `sync`（mtime→hash 两级增量，移动零重嵌入）→ `store`（LanceDB 向量 + SQLite 状态）→ `retrieve`（召回→rerank_top_k 精排→small-to-big 聚合）。
+- **核心链**：`ingest`（ObsidianConnector→Parser→Chunker）→ `sync`（mtime→hash 两级增量，移动零重嵌入）→ `store`（LanceDB 向量 + FTS 索引 + SQLite 状态）→ `retrieve`（混合召回 dense+BM25→RRF→rerank_top_k 精排→small-to-big 聚合）。
 - **三条铁律**：vault 全链路只读；单写者（serve 进程持 `ragdb.lock`，CLI 撞锁拒绝）；MCP/HTTP 只读无写工具。
 - **配置**：`ragdb.toml`（全参数带备注，改动需 rebuild 的项已标注）+ `RAGDB_*` 环境变量覆盖；数据在 `~/Library/Application Support/ragdb/`。
 - **性能基线**（M4 实测）：rerank_top_k=5 时热查询 0.7-1.2s；模型必须显式传 `devices=["mps"]`（FlagEmbedding 自动探测只认 CUDA）。

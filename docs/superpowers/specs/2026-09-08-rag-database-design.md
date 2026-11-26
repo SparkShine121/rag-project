@@ -130,7 +130,7 @@ class Chunk:
 | content_hash | string | 内容哈希 |
 | updated_at | timestamp | 入库时间 |
 
-- 接口：`VectorStore.upsert(chunks, vectors)`（同 source_id 先删后写）、`VectorStore.delete_by_source(source_id)`、`VectorStore.search(vector, k, filter) -> list[Hit]`（filter 支持 source_type/tags）、`VectorStore.count()`（**修订 v1.4.0**：检索侧 `tags` 过滤已移除，`VectorStore.search` 不再接受 `tags`；见 `2026-11-26-hybrid-recall-design.md`）
+- 接口：`VectorStore.upsert(chunks, vectors)`（同 source_id 先删后写）、`VectorStore.delete_by_source(source_id)`、`VectorStore.search(vector, k, filter) -> list[Hit]`（filter 支持 source_type/~~tags~~）、`VectorStore.count()`（**修订 v0.1.4**：检索侧 `tags` 过滤已移除，`VectorStore.search` 不再接受 `tags`；见 `2026-11-26-hybrid-recall-design.md`）
 - SQLite `state.db`：表 `files(source_type, source_id, mtime, size, content_hash, chunk_count, last_indexed_at, PRIMARY KEY(source_type, source_id))`；接口 `SyncState.get_all()/upsert()/delete()`；表 `meta(schema_version, last_sync_at)`。
 - 依赖：lancedb、sqlite3（标准库）；config。
 
@@ -143,7 +143,7 @@ class Chunk:
 
 ### 5.6 retrieve
 - 职责：检索编排与聚合。
-- 接口：`Retriever.search(query: str, top_k: int = 5, folder: str | None = None, tags: list[str] | None = None) -> list[SearchResult]`。`folder` 过滤语义 = source_id 前缀匹配（如 `Agent技术/` 命中该目录及全部子目录笔记）；`tags` 为交集匹配。（**修订 v1.4.0**：检索侧 `tags` 参数已移除，`query` 原文透传给 Store；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
+- 接口：`Retriever.search(query: str, top_k: int = 5, folder: str | None = None, ~~tags: list[str] | None = None~~) -> list[SearchResult]`。`folder` 过滤语义 = source_id 前缀匹配（如 `Agent技术/` 命中该目录及全部子目录笔记）；~~`tags` 为交集匹配~~。（**修订 v0.1.4**：检索侧 `tags` 参数已移除，`query` 原文透传给 Store；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
 - `SearchResult`：`source_id, title, heading_path, snippets: list[str]（命中+扩展）, whole_note: bool, score_rerank: float, score_dense: float, tags`
 - 管线：query 嵌入 → `VectorStore.search(recall_k=20)` → Reranker 对候选重排 → 取 top_k 块 → 按 source_id 分组：同笔记命中≥1 块时拉取其相邻块（chunk_index±1）拼合；笔记全文 <600 token 则整篇返回（`whole_note=True`）→ 按 `token_budget=3000` 从高分到低分裁剪。
 - 依赖：models、store；config。
@@ -151,11 +151,11 @@ class Chunk:
 ### 5.7 api（HTTP 薄壳）
 - 职责：FastAPI 应用，仅校验与转发；同进程挂 `/mcp`。
 - 端点：
-  - `POST /api/v1/search` `{query, top_k?, folder?, tags?}` → `list[SearchResult]`（**修订 v1.4.0**：请求体不再接受 `tags`，传未知字段返回 422 `validation_error`；标签浏览改用 `GET /api/v1/notes?tag=`，见 `2026-11-26-hybrid-recall-design.md`）
+  - `POST /api/v1/search` `{query, top_k?, folder?, ~~tags?~~}` → `list[SearchResult]`（**修订 v0.1.4**：请求体不再接受 `tags`，传未知字段返回 422 `validation_error`；标签浏览改用 `GET /api/v1/notes?tag=`，见 `2026-11-26-hybrid-recall-design.md`）
   - `GET /api/v1/notes?folder=&tag=` → `[{source_id, title, tags}]`（不含正文）
   - `GET /api/v1/notes/{source_id:path}` → 全文 + frontmatter
   - `POST /api/v1/sync` → `SyncReport`
-  - `GET /api/v1/health` → `{status, db_ok, models_loaded, note_count, last_sync_at}`
+  - `GET /api/v1/health` → `{status, db_ok, models_loaded, note_count, last_sync_at, recall_mode, fts_index}`。`recall_mode` 为当前召回模式（`hybrid`/`dense`）；`fts_index` 三态 `ready`/`missing`/`unknown`，`unknown` 表示本进程尚未构建 store——health 只读现成实例，不主动探测或触发建索引。
   - `/mcp`：FastMCP streamable HTTP app，挂载于同一 ASGI 应用
 - 仅绑 `127.0.0.1`；错误统一 `{"error": {"code", "message"}}`。
 - 依赖：fastapi、uvicorn、mcp；retrieve/sync。
@@ -163,7 +163,7 @@ class Chunk:
 ### 5.8 mcp + cli（另两个薄壳）
 - `ragdb-mcp`（console_script）：FastMCP stdio 入口，暴露与 `/mcp` 完全相同的 3 个工具；**只读**——MCP 侧不提供 sync 触发（避免多写者），工具描述中注明。
 - 工具签名：
-  - `search(query: str, top_k: int = 5, folder: str | None = None, tags: list[str] | None = None) -> str`（结构化文本，含来源路径/标题链/片段/分数）（**修订 v1.4.0**：`search` 工具已移除 `tags` 参数；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
+  - `search(query: str, top_k: int = 5, folder: str | None = None, ~~tags: list[str] | None = None~~) -> str`（结构化文本，含来源路径/标题链/片段/分数）（**修订 v0.1.4**：`search` 工具已移除 `tags` 参数；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
   - `get_note(source_id: str) -> str`（全文+元数据）
   - `list_notes(folder: str | None = None, tag: str | None = None) -> str`
 - CLI（argparse）：`ragdb serve | sync | search "query" [--top-k N] | rebuild | status`

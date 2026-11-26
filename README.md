@@ -8,7 +8,7 @@
 
 - **多知识源**：`ragdb.toml` 的 `[[sources]]` 同时接入 Obsidian vault、GitHub 仓库（公开/私有）与本地任意文件夹，来源前缀化互不冲突，增删来源自动清理孤儿索引
 - **多类型内容**：Markdown 按标题切块；代码文件启发式切块（符号名进标题链）；PDF 按页切块；扫描版 PDF 自动回退 **Apple Vision OCR**（本机推理）
-- **检索质量**：向量召回 top-20 → 交叉编码精排前 5 → small-to-big 聚合（块检索单位、笔记返回单位、token 预算裁剪）
+- **检索质量**：稠密向量 + BM25（ngram 分词，正文/标题双列）双路召回 top-20 → RRF 融合 → 交叉编码精排前 5 → small-to-big 聚合（块检索单位、笔记返回单位、token 预算裁剪）；`recall_mode = "dense"` 可一键回滚纯向量
 - **增量同步**：mtime → hash 两级对比，移动零重嵌入；GitHub 走 Git Blobs API，未变更文件零下载
 - **三通道接入**：stdio MCP（Claude/Hermes/OpenClaw）· Streamable HTTP MCP（`/mcp`）· REST API，全部只读
 - **隐私优先**：全链路本机运行（模型 MPS fp16、OCR 走系统 Vision 框架），vault 只读、单写者锁、无公网暴露
@@ -63,6 +63,7 @@ mcp_servers:
 | v0.1.3 | 模型空闲卸载（TTL）：空闲自动释放权重（footprint 实测省 62%），下次检索自动重载；health 暴露 TTL/空闲观测字段 |
 | v0.1.3.1 | stdio MCP（ragdb-mcp）接入同一 TTL 空闲卸载：进程保持存活仅释放权重，agent 会话连接不断开 |
 | v0.1.3.2 | serve 空闲自杀（supervised exit）：launchd 监督下空闲超 TTL 整进程退出并秒级重启（空闲内存 ~250MB），agent 下次调用透明重连 |
+| v0.1.4 | 混合检索：dense + BM25（ngram，正文/标题双列）+ RRF 融合；`recall_mode`/`rrf_k` 可配；移除检索侧 tags 过滤（浏览仍可用 `list_notes(tag=)`） |
 
 ## 开发
 
