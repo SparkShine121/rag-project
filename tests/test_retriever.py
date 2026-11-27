@@ -15,8 +15,9 @@ def _hit(sid: str, content: str, chunk_index: int = 0) -> Hit:
 
 
 class RecordingStore:
-    def __init__(self, hits):
+    def __init__(self, hits, chunks=None):
         self.hits = hits
+        self.chunks = chunks if chunks is not None else hits
         self.calls = []
 
     def search(self, vector, k, *, query=None, source_type=None, folder=None):
@@ -25,7 +26,7 @@ class RecordingStore:
         return self.hits
 
     def fetch_by_source(self, sid):
-        return [h for h in self.hits if h.source_id == sid]
+        return [h for h in self.chunks if h.source_id == sid]
 
 
 class ScoredReranker:
@@ -160,3 +161,60 @@ def test_rerank_score_floor_zero_disables_filter(tmp_path: Path):
     results = retriever.search("查询")
 
     assert [r.source_id for r in results] == ["a", "b"]
+
+
+def test_chunk_mode_keeps_multiple_chunks_per_note(tmp_path: Path):
+    hits = [
+        _hit("a", "a#0", 0), _hit("a", "a#100", 100), _hit("a", "a#200", 200),
+        _hit("b", "b#5", 5), _hit("b", "b#50", 50),
+    ]
+    rr = DictReranker({})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, RecordingStore(hits),
+                          token_counter=len, recall_k=20, top_k=5,
+                          rerank_top_k=5, group_by="chunk",
+                          max_chunks_per_note=2)
+    retriever.search("查询")
+    assert rr.calls[0][1] == ["a#0", "a#100", "b#5", "b#50"]  # 每篇上限 2
+
+
+def test_chunk_mode_suppresses_adjacent_chunks(tmp_path: Path):
+    hits = [_hit("a", "a#10", 10), _hit("a", "a#12", 12), _hit("a", "a#15", 15)]
+    rr = DictReranker({})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, RecordingStore(hits),
+                          token_counter=len, recall_k=20, top_k=5,
+                          rerank_top_k=5, group_by="chunk",
+                          max_chunks_per_note=2)
+    retriever.search("查询")
+    assert rr.calls[0][1] == ["a#10", "a#15"]  # |12-10|=2 抑制，窗口会重叠
+
+
+def test_chunk_mode_returns_one_result_per_chunk(tmp_path: Path):
+    recall = [_hit("a", "A0", 0), _hit("a", "A3", 3)]
+    chunks = [_hit("a", f"A{i}", i) for i in range(5)]
+    store = RecordingStore(recall, chunks=chunks)
+    rr = DictReranker({"A0": 0.9, "A3": 0.8})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, store, token_counter=len,
+                          recall_k=20, top_k=5, rerank_top_k=5,
+                          group_by="chunk", max_chunks_per_note=2)
+    results = retriever.search("查询")
+    assert [r.source_id for r in results] == ["a", "a"]
+    assert results[0].whole_note is False  # 整篇 10 token < 600，但 chunk 模式不整篇返回
+    assert results[0].snippets == ["A0\n\nA1"]
+    assert results[1].snippets == ["A2\n\nA3\n\nA4"]
+
+
+def test_chunk_mode_caps_snippet_tokens(tmp_path: Path):
+    hits = [_hit("a", "A" * 50, 0)]
+    retriever = Retriever(FakeEmbedder(dim=DIM), DictReranker({}), RecordingStore(hits),
+                          token_counter=len, top_k=5, rerank_top_k=5,
+                          group_by="chunk", snippet_token_cap=10)
+    assert retriever.search("查询")[0].snippets == ["A" * 10]
+
+
+def test_chunk_mode_budget_fits_multiple_results(tmp_path: Path):
+    hits = [_hit("a", "A" * 20, 0), _hit("b", "B" * 20, 0)]
+    retriever = Retriever(FakeEmbedder(dim=DIM), DictReranker({}), RecordingStore(hits),
+                          token_counter=len, top_k=5, rerank_top_k=5,
+                          group_by="chunk", snippet_token_cap=20,
+                          token_budget=40)
+    assert len(retriever.search("查询")) == 2
