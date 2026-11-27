@@ -18,6 +18,16 @@ class FakeStore:
         return [_hit(sid, i, c) for i, c in enumerate(self.notes.get(sid, []))]
 
 
+class CountingStore(FakeStore):
+    def __init__(self, notes: dict[str, list[str]]):
+        super().__init__(notes)
+        self.fetch_calls = 0
+
+    def fetch_by_source(self, sid: str) -> list[Hit]:
+        self.fetch_calls += 1
+        return super().fetch_by_source(sid)
+
+
 def _len(t: str) -> int:
     return len(t)
 
@@ -83,3 +93,12 @@ def test_chunk_mode_applies_snippet_cap():
                         token_counter=_len, group_by="chunk",
                         snippet_token_cap=10)
     assert results[0].snippets == ["甲" * 10]
+
+
+def test_chunk_mode_fetches_each_source_once():
+    """同一篇的多条 chunk 结果只拉取一次全篇块（避免重复取数）。"""
+    ranked = [(_hit("a.md", 0, "甲"), 0.9), (_hit("a.md", 3, "乙"), 0.8)]
+    store = CountingStore({"a.md": ["甲", "乙", "丙", "丁"]})
+    results = aggregate(ranked, store=store, token_counter=_len, group_by="chunk")
+    assert len(results) == 2
+    assert store.fetch_calls == 1

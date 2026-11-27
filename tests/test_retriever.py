@@ -9,9 +9,10 @@ from tests.helpers import FakeEmbedder
 DIM = 8
 
 
-def _hit(sid: str, content: str, chunk_index: int = 0) -> Hit:
+def _hit(sid: str, content: str, chunk_index: int = 0,
+         heading: str | None = None) -> Hit:
     return Hit(source_id=sid, title=sid, chunk_index=chunk_index,
-               heading_path=f"{sid} > H", content=content, tags=["X"])
+               heading_path=heading or f"{sid} > H", content=content, tags=["X"])
 
 
 class RecordingStore:
@@ -189,7 +190,8 @@ def test_chunk_mode_suppresses_adjacent_chunks(tmp_path: Path):
 
 
 def test_chunk_mode_returns_one_result_per_chunk(tmp_path: Path):
-    recall = [_hit("a", "A0", 0), _hit("a", "A3", 3)]
+    recall = [_hit("a", "A0", 0, heading="a > 第 231 页"),
+              _hit("a", "A3", 3, heading="a > 第 631 页")]
     chunks = [_hit("a", f"A{i}", i) for i in range(5)]
     store = RecordingStore(recall, chunks=chunks)
     rr = DictReranker({"A0": 0.9, "A3": 0.8})
@@ -201,6 +203,9 @@ def test_chunk_mode_returns_one_result_per_chunk(tmp_path: Path):
     assert results[0].whole_note is False  # 整篇 10 token < 600，但 chunk 模式不整篇返回
     assert results[0].snippets == ["A0\n\nA1"]
     assert results[1].snippets == ["A2\n\nA3\n\nA4"]
+    # 页/段定位由 heading_path 透传
+    assert results[0].heading_path == "a > 第 231 页"
+    assert results[1].heading_path == "a > 第 631 页"
 
 
 def test_chunk_mode_caps_snippet_tokens(tmp_path: Path):
@@ -212,9 +217,11 @@ def test_chunk_mode_caps_snippet_tokens(tmp_path: Path):
 
 
 def test_chunk_mode_budget_fits_multiple_results(tmp_path: Path):
-    hits = [_hit("a", "A" * 20, 0), _hit("b", "B" * 20, 0)]
+    hits = [_hit("a", "A" * 30, 0), _hit("b", "B" * 30, 0)]
     retriever = Retriever(FakeEmbedder(dim=DIM), DictReranker({}), RecordingStore(hits),
                           token_counter=len, top_k=5, rerank_top_k=5,
                           group_by="chunk", snippet_token_cap=20,
                           token_budget=40)
-    assert len(retriever.search("查询")) == 2
+    results = retriever.search("查询")
+    assert len(results) == 2
+    assert all(len(r.snippets[0]) <= 20 for r in results)  # cap 真正生效

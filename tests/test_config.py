@@ -184,8 +184,28 @@ def test_rrf_k_rejects_nonpositive(tmp_path: Path, monkeypatch):
 
 # ---------- v1.4 检索分组键 ----------
 
-def test_retrieval_group_key_defaults():
+def test_retrieval_group_key_defaults(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RAGDB_GROUP_BY", raising=False)
+    monkeypatch.delenv("RAGDB_MAX_CHUNKS_PER_NOTE", raising=False)
+    monkeypatch.delenv("RAGDB_SNIPPET_TOKEN_CAP", raising=False)
     s = Settings.load(path=None)
     assert s.group_by == "note"
     assert s.max_chunks_per_note == 2
     assert s.snippet_token_cap == 1200
+
+
+def test_group_by_rejects_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RAGDB_GROUP_BY", raising=False)
+    cfg = tmp_path / "ragdb.toml"
+    cfg.write_text('group_by = "x"\n', encoding="utf-8")
+    with pytest.raises(ValidationError):
+        Settings.load(path=cfg)
+
+
+def test_max_chunks_per_note_rejects_nonpositive(tmp_path: Path,
+                                                 monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RAGDB_MAX_CHUNKS_PER_NOTE", raising=False)
+    cfg = tmp_path / "ragdb.toml"
+    cfg.write_text("max_chunks_per_note = 0\n", encoding="utf-8")
+    with pytest.raises(ValidationError):
+        Settings.load(path=cfg)
