@@ -180,3 +180,12 @@ def test_rrf_k_rejects_nonpositive(tmp_path: Path, monkeypatch):
         cfg.write_text(f"rrf_k = {bad}\n", encoding="utf-8")
         with pytest.raises(ValidationError):
             Settings.load(path=cfg)
+
+
+# ---------- v1.4 检索分组键 ----------
+
+def test_retrieval_group_key_defaults():
+    s = Settings.load(path=None)
+    assert s.group_by == "note"
+    assert s.max_chunks_per_note == 2
+    assert s.snippet_token_cap == 1200

@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     top_k: int = 5
     rerank_top_k: int = 5  # 交叉编码只精排召回分前 N 名（混合模式下为 RRF 融合分；M4 实测约 100ms/对；5→0.7-1.2s，10→2.4s）
     min_rerank_score: float = Field(default=0.01, ge=0.0)  # 精排分下限，0=关闭
+    group_by: Literal["note", "chunk"] = "note"  # 结果分组粒度：note=按笔记去重；chunk=每块/页一条
+    max_chunks_per_note: int = Field(default=2, ge=1)  # chunk 模式每篇最多入选块数
+    snippet_token_cap: int = Field(default=1200, ge=0)  # chunk 模式单条片段 token 上限（0=不限）
     recall_mode: Literal["hybrid", "dense"] = "hybrid"
     rrf_k: int = Field(default=60, ge=1)
     sources: list[SourceConfig] = Field(default_factory=list)
