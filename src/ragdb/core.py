@@ -160,4 +160,7 @@ class Core:
             min_rerank_score=self.settings.min_rerank_score,
             token_budget=self.settings.token_budget,
             short_note_tokens=self.settings.chunk.short_note_tokens,
+            group_by=self.settings.group_by,
+            max_chunks_per_note=self.settings.max_chunks_per_note,
+            snippet_token_cap=self.settings.snippet_token_cap,
         )

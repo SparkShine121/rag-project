@@ -31,6 +31,12 @@ rerank_top_k = 5
 # 精排分下限：低于此值视为不相关直接丢弃（0 = 关闭）。实测噪声 0.0005-0.0008，
 # 相关结果 ≥ 0.05
 min_rerank_score = 0.01
+# 结果分组粒度：note=一篇笔记一条；chunk=每块/页一条（同一 source_id 可重复出现）
+group_by = "chunk"
+# chunk 模式下同一篇笔记最多入选的块数（防长文垄断候选槽）
+max_chunks_per_note = 2
+# chunk 模式单条片段 token 上限（0 = 不限制）
+snippet_token_cap = 1200
 # 单次检索返回内容的 token 预算（超出从低分笔记起裁剪）
 token_budget = 3000
 

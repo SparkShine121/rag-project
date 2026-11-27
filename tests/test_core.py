@@ -31,3 +31,15 @@ def test_store_gets_recall_config_from_settings(tmp_path: Path):
     core.__dict__["embedder"] = FakeEmbedder(dim=8)
     assert core.store._mode == "dense"
     assert core.store._rrf_k == 7
+
+
+def test_core_wires_group_key_settings(tmp_path):
+    settings = Settings.load(path=None).model_copy(update={
+        "data_dir": tmp_path, "vault_path": tmp_path,
+        "group_by": "chunk", "max_chunks_per_note": 3,
+        "snippet_token_cap": 900,
+    })
+    core = Core.from_settings(settings)
+    assert core.retriever._group_by == "chunk"
+    assert core.retriever._max_chunks_per_note == 3
+    assert core.retriever._snippet_token_cap == 900
