@@ -37,6 +37,8 @@ uv run ragdb-mcp                     # stdio MCP 服务器（Claude 配置指向
 
 本项目安装了项目级 skill：`.claude/skills/dev-workflow/`。凡在本项目进行功能开发、bug 修复、代码维护等编码任务，必须按该 skill 定义的六阶段闭环流程执行（需求拷问 → 设计探索 → 计划拆分 → TDD 实现 → 收尾整理 → 自进化）。
 
+**知识文件路径**：错题集与旁观者观察日志保持项目级（`errors_file/errors.md`、`errors_file/observations/`）。`agent-evolution` skill 中「数据落全局目录」的条款在本项目不采纳，以本文件为准（用户 2026-11-27 定）。
+
 ## 证据先于断言（强化，用户 2026-09-08 指定）
 
 - 任何"完成/通过/修复"声明前，必须有**本回合新鲜运行**的验证命令及输出。
