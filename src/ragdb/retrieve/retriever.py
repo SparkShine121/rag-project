@@ -38,9 +38,20 @@ class Retriever:
         )
         if not hits:
             return []
-        # 交叉编码昂贵（M4 实测约 100ms/对）：只对召回分前 rerank_top_k 精排
-        # （混合模式下该分数为 RRF 融合分）
-        candidates = hits[: self._rerank_top_k]
+        # 交叉编码昂贵（M4 实测约 100ms/对）：只对召回分前 rerank_top_k 个
+        # 候选精排（混合模式下该分数为 RRF 融合分）。候选按笔记去重——返回
+        # 单位是笔记，同一长文的多个块若占满槽位，去重后结果会远少于 top_k
+        # （2026-11-26 实测两次查询都只返回 2 条）。hits 已按分数降序，每篇
+        # 保留最前（召回分最高）的块。
+        candidates: list[Hit] = []
+        seen: set[str] = set()
+        for hit in hits:
+            if hit.source_id in seen:
+                continue
+            seen.add(hit.source_id)
+            candidates.append(hit)
+            if len(candidates) >= self._rerank_top_k:
+                break
         scores = self._reranker.rerank(query, [h.content for h in candidates])
         ranked = sorted(
             zip(candidates, scores, strict=True), key=lambda p: p[1], reverse=True

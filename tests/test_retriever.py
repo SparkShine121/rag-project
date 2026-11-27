@@ -9,8 +9,8 @@ from tests.helpers import FakeEmbedder
 DIM = 8
 
 
-def _hit(sid: str, content: str) -> Hit:
-    return Hit(source_id=sid, title=sid, chunk_index=0,
+def _hit(sid: str, content: str, chunk_index: int = 0) -> Hit:
+    return Hit(source_id=sid, title=sid, chunk_index=chunk_index,
                heading_path=f"{sid} > H", content=content, tags=["X"])
 
 
@@ -99,3 +99,38 @@ def test_retriever_rerank_budget(tmp_path: Path):
     results = retriever.search("查询")
     assert len(rr.calls[0][1]) == 10  # 只送 10 个候选进重排
     assert len(results) == 3
+
+
+class DictReranker:
+    """按 chunk 内容查表给分，便于断言候选集与排序。"""
+
+    def __init__(self, scores: dict[str, float]):
+        self.scores = scores
+        self.calls = []
+
+    def rerank(self, query, docs):
+        self.calls.append((query, list(docs)))
+        return [self.scores.get(d, 0.0) for d in docs]
+
+
+def test_rerank_candidates_deduped_by_note(tmp_path: Path):
+    """返回单位是笔记：同一篇的多个块不得占满精排候选槽位。
+
+    2026-11-26 实测两次查询都只返回 2 条：rerank_top_k=5 的候选块被同一两篇
+    笔记占满（4+1），按笔记去重后只剩 2 条。精排前须按 source_id 去重，每篇
+    保留召回分最高（列表最前）的那一块。
+    """
+    hits = [
+        _hit("a", "a#0"), _hit("a", "a#1", 1), _hit("a", "a#2", 2),
+        _hit("b", "b#0"), _hit("c", "c#0"), _hit("d", "d#0"),
+    ]
+    store = RecordingStore(hits)
+    rr = DictReranker({"a#0": 0.2, "b#0": 0.9, "c#0": 0.5})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, store, token_counter=len,
+                          recall_k=20, top_k=5, rerank_top_k=3)
+
+    results = retriever.search("查询")
+
+    # 候选为 3 篇不同笔记，且每篇取的是列表中位置最前（召回分最高）的块
+    assert rr.calls[0][1] == ["a#0", "b#0", "c#0"]
+    assert [r.source_id for r in results] == ["b", "c", "a"]

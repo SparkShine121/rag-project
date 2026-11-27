@@ -145,7 +145,7 @@ class Chunk:
 - 职责：检索编排与聚合。
 - 接口：`Retriever.search(query: str, top_k: int = 5, folder: str | None = None) -> list[SearchResult]`。`folder` 过滤语义 = source_id 前缀匹配（如 `Agent技术/` 命中该目录及全部子目录笔记）。（**修订 v0.1.4**：检索侧 `tags` 参数已移除，`query` 原文透传给 Store；标签浏览改用 `list_notes(tag=)`，见 `2026-11-26-hybrid-recall-design.md`）
 - `SearchResult`：`source_id, title, heading_path, snippets: list[str]（命中+扩展）, whole_note: bool, score_rerank: float, score_dense: float, tags`
-- 管线：query 嵌入 + 原文 → `VectorStore.search(recall_k=20)` 双路召回（dense + BM25）→ RRF 融合取 recall_k → Reranker 对候选重排 → 取 top_k 块 → 按 source_id 分组：同笔记命中≥1 块时拉取其相邻块（chunk_index±1）拼合；笔记全文 <600 token 则整篇返回（`whole_note=True`）→ 按 `token_budget=3000` 从高分到低分裁剪。
+- 管线：query 嵌入 + 原文 → `VectorStore.search(recall_k=20)` 双路召回（dense + BM25）→ RRF 融合取 recall_k → **按 source_id 去重取前 rerank_top_k 篇（每篇保留召回分最高的块）** → Reranker 对候选重排 → 取 top_k → 按 source_id 分组：同笔记命中≥1 块时拉取其相邻块（chunk_index±1）拼合；笔记全文 <600 token 则整篇返回（`whole_note=True`）→ 按 `token_budget=3000` 从高分到低分裁剪。（**修订 2026-11-27**：精排候选按笔记去重，修复长文多块占满候选槽位导致返回条数远小于 top_k 的问题）
 - 依赖：models、store；config。
 
 ### 5.7 api（HTTP 薄壳）
