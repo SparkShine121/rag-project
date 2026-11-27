@@ -44,6 +44,11 @@ def test_rerank_top_k_default():
     assert Settings.load(path=None).rerank_top_k == 5
 
 
+def test_min_rerank_score_default():
+    """近零分下限：实测不相关结果落在 0.0005-0.0008，相关结果 ≥ 0.05。"""
+    assert Settings.load(path=None).min_rerank_score == 0.01
+
+
 # ---------- v1.1 多源配置 ----------
 
 def test_effective_sources_falls_back_to_vault_path(tmp_path: Path):

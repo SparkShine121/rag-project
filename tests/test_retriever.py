@@ -134,3 +134,29 @@ def test_rerank_candidates_deduped_by_note(tmp_path: Path):
     # 候选为 3 篇不同笔记，且每篇取的是列表中位置最前（召回分最高）的块
     assert rr.calls[0][1] == ["a#0", "b#0", "c#0"]
     assert [r.source_id for r in results] == ["b", "c", "a"]
+
+
+def test_rerank_score_floor_drops_near_zero(tmp_path: Path):
+    """近零分候选直接丢弃：实测不相关结果落在 0.0005-0.0008，相关结果 ≥ 0.05。"""
+    hits = [_hit("a", "a#0"), _hit("b", "b#0"), _hit("c", "c#0")]
+    store = RecordingStore(hits)
+    rr = DictReranker({"a#0": 0.9, "b#0": 0.02, "c#0": 0.0005})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, store, token_counter=len,
+                          top_k=5, rerank_top_k=5, min_rerank_score=0.01)
+
+    results = retriever.search("查询")
+
+    assert [r.source_id for r in results] == ["a", "b"]
+
+
+def test_rerank_score_floor_zero_disables_filter(tmp_path: Path):
+    """0 = 关闭下限：库级 Retriever 默认不过滤，配置层负责默认值。"""
+    hits = [_hit("a", "a#0"), _hit("b", "b#0")]
+    store = RecordingStore(hits)
+    rr = DictReranker({"a#0": 0.9, "b#0": 0.0005})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, store, token_counter=len,
+                          top_k=5, rerank_top_k=5, min_rerank_score=0.0)
+
+    results = retriever.search("查询")
+
+    assert [r.source_id for r in results] == ["a", "b"]

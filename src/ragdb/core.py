@@ -157,6 +157,7 @@ class Core:
             self.chunker.count,
             recall_k=self.settings.recall_k, top_k=self.settings.top_k,
             rerank_top_k=self.settings.rerank_top_k,
+            min_rerank_score=self.settings.min_rerank_score,
             token_budget=self.settings.token_budget,
             short_note_tokens=self.settings.chunk.short_note_tokens,
         )

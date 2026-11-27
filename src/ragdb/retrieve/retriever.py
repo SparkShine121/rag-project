@@ -16,6 +16,7 @@ class Retriever:
         self, embedder, reranker, store, token_counter: TokenCounter, *,
         recall_k: int = 20, top_k: int = 5, rerank_top_k: int = 10,
         token_budget: int = 3000, short_note_tokens: int = 600,
+        min_rerank_score: float = 0.0,
     ):
         self._embedder = embedder
         self._reranker = reranker
@@ -26,6 +27,7 @@ class Retriever:
         self._rerank_top_k = rerank_top_k
         self._budget = token_budget
         self._short = short_note_tokens
+        self._min_score = min_rerank_score
 
     def search(
         self, query: str, *, top_k: int | None = None,
@@ -53,9 +55,16 @@ class Retriever:
             if len(candidates) >= self._rerank_top_k:
                 break
         scores = self._reranker.rerank(query, [h.content for h in candidates])
-        ranked = sorted(
-            zip(candidates, scores, strict=True), key=lambda p: p[1], reverse=True
-        )[:k]
+        # 精排分低于下限视为不相关：实测噪声落在 0.0005-0.0008，而相关结果 ≥ 0.05，
+        # 不过滤会把近零分笔记塞给调用方（去重后候选变多时尤甚）
+        ranked = [
+            (hit, score)
+            for hit, score in sorted(
+                zip(candidates, scores, strict=True),
+                key=lambda p: p[1], reverse=True,
+            )
+            if score >= self._min_score
+        ][:k]
         return aggregate(
             ranked, store=self._store, token_counter=self._counter,
             budget=self._budget, short_note_tokens=self._short,
