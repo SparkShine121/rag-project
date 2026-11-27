@@ -59,3 +59,27 @@ def test_budget_trims_low_score_groups():
 
 def test_empty_ranked():
     assert aggregate([], store=FakeStore({}), token_counter=_len) == []
+
+
+def test_chunk_mode_one_result_per_chunk():
+    ranked = [(_hit("a.md", 0, "甲"), 0.9), (_hit("a.md", 1, "乙"), 0.8)]
+    results = aggregate(ranked, store=FakeStore({"a.md": ["甲", "乙"]}),
+                        token_counter=_len, group_by="chunk")
+    assert [r.source_id for r in results] == ["a.md", "a.md"]
+    assert all(r.whole_note is False for r in results)
+    assert results[0].snippets == ["甲\n\n乙"]  # ±1 窗口
+
+
+def test_chunk_mode_dedupes_identical_chunk():
+    ranked = [(_hit("a.md", 0, "甲"), 0.9), (_hit("a.md", 0, "甲"), 0.8)]
+    results = aggregate(ranked, store=FakeStore({"a.md": ["甲"]}),
+                        token_counter=_len, group_by="chunk")
+    assert len(results) == 1
+
+
+def test_chunk_mode_applies_snippet_cap():
+    ranked = [(_hit("a.md", 0, "甲" * 20), 0.9)]
+    results = aggregate(ranked, store=FakeStore({"a.md": ["甲" * 20]}),
+                        token_counter=_len, group_by="chunk",
+                        snippet_token_cap=10)
+    assert results[0].snippets == ["甲" * 10]
