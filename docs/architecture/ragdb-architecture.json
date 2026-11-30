@@ -1,0 +1,338 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ragdb 架构图",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "output": "ragdb-architecture.html"
+  },
+  "components": [
+    {
+      "id": "rest",
+      "type": "backend",
+      "label": "REST API",
+      "sublabel": "FastAPI · /api/v1",
+      "pos": [
+        80,
+        60
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "mcp_http",
+      "type": "backend",
+      "label": "MCP HTTP",
+      "sublabel": "Streamable · /mcp",
+      "pos": [
+        360,
+        60
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "mcp_stdio",
+      "type": "backend",
+      "label": "MCP stdio",
+      "sublabel": "ragdb-mcp · 只读",
+      "pos": [
+        640,
+        60
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "core",
+      "type": "backend",
+      "label": "Core 装配",
+      "sublabel": "core.py · 惰性构建",
+      "pos": [
+        360,
+        220
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "ragdb.lock"
+    },
+    {
+      "id": "retrieve",
+      "type": "backend",
+      "label": "retrieve",
+      "sublabel": "召回 → 精排 → 聚合",
+      "pos": [
+        920,
+        220
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "group_by"
+    },
+    {
+      "id": "ingest",
+      "type": "backend",
+      "label": "ingest",
+      "sublabel": "连接器 / 解析 / 切块",
+      "pos": [
+        80,
+        380
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "sync",
+      "type": "backend",
+      "label": "sync",
+      "sublabel": "增量引擎 · 30s",
+      "pos": [
+        360,
+        380
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "mtime→hash"
+    },
+    {
+      "id": "store",
+      "type": "backend",
+      "label": "store",
+      "sublabel": "向量 + FTS + 状态",
+      "pos": [
+        640,
+        380
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "sources",
+      "type": "external",
+      "label": "Obsidian / GitHub",
+      "sublabel": "只读知识源",
+      "pos": [
+        80,
+        540
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "sqlite",
+      "type": "database",
+      "label": "SQLite",
+      "sublabel": "同步状态",
+      "pos": [
+        360,
+        540
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "lancedb",
+      "type": "database",
+      "label": "LanceDB",
+      "sublabel": "向量 + FTS 索引",
+      "pos": [
+        640,
+        540
+      ],
+      "size": [
+        200,
+        64
+      ]
+    },
+    {
+      "id": "models",
+      "type": "external",
+      "label": "bge-m3 / reranker",
+      "sublabel": "MPS 本地推理",
+      "pos": [
+        920,
+        540
+      ],
+      "size": [
+        200,
+        64
+      ],
+      "tag": "fp16"
+    }
+  ],
+  "connections": [
+    {
+      "id": "rest-core",
+      "from": "rest",
+      "to": "core",
+      "label": "调用",
+      "fromSide": "bottom",
+      "toSide": "left"
+    },
+    {
+      "id": "http-core",
+      "from": "mcp_http",
+      "to": "core",
+      "label": "调用",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        460,
+        160
+      ]
+    },
+    {
+      "id": "stdio-core",
+      "from": "mcp_stdio",
+      "to": "core",
+      "label": "调用",
+      "fromSide": "bottom",
+      "toSide": "right"
+    },
+    {
+      "id": "core-sync",
+      "from": "core",
+      "to": "sync",
+      "label": "run()",
+      "variant": "emphasis",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        480,
+        330
+      ]
+    },
+    {
+      "id": "core-retrieve",
+      "from": "core",
+      "to": "retrieve",
+      "label": "search()",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sync-ingest",
+      "from": "sync",
+      "to": "ingest",
+      "label": "fetch_changes",
+      "fromSide": "left",
+      "toSide": "right"
+    },
+    {
+      "id": "sources-ingest",
+      "from": "sources",
+      "to": "ingest",
+      "label": "只读",
+      "variant": "dashed",
+      "fromSide": "top",
+      "toSide": "bottom"
+    },
+    {
+      "id": "sync-store",
+      "from": "sync",
+      "to": "store",
+      "label": "写入",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "sync-sqlite",
+      "from": "sync",
+      "to": "sqlite",
+      "label": "增量状态",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        472,
+        492
+      ]
+    },
+    {
+      "id": "store-lancedb",
+      "from": "store",
+      "to": "lancedb",
+      "label": "读写",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        752,
+        492
+      ]
+    },
+    {
+      "id": "retrieve-store",
+      "from": "retrieve",
+      "to": "store",
+      "label": "召回 20 块",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelAt": [
+        800,
+        330
+      ]
+    },
+    {
+      "id": "retrieve-models",
+      "from": "retrieve",
+      "to": "models",
+      "label": "嵌入 / 精排",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelAt": [
+        1085,
+        380
+      ]
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "接入层",
+      "items": [
+        "REST /api/v1 与 MCP /mcp 同进程",
+        "stdio MCP 为独立进程",
+        "三通道全部只读"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "核心链",
+      "items": [
+        "ingest → sync → store → retrieve",
+        "dense + BM25 → RRF → 精排",
+        "group_by = note | chunk 可配置"
+      ]
+    },
+    {
+      "dot": "violet",
+      "title": "数据与模型",
+      "items": [
+        "LanceDB 向量 + 正文/标题双列 FTS",
+        "SQLite 记录 mtime / hash / 块数",
+        "bge-m3 1024 维 + bge-reranker-v2-m3"
+      ]
+    }
+  ]
+}
