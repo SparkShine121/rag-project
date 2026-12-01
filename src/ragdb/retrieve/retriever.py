@@ -49,7 +49,7 @@ class Retriever:
         # 候选精排（混合模式下该分数为 RRF 融合分）。note 模式候选按笔记去重——
         # 返回单位是笔记，同一长文的多个块若占满槽位，去重后结果会远少于 top_k
         # （2026-11-26 实测两次查询都只返回 2 条）；chunk 模式按块选择，每篇限
-        # max_chunks_per_note 块且抑制相邻块（±1 窗口不重叠）。hits 已按分数降序。
+        # max_chunks_per_note 块（0 = 不限）且抑制相邻块（±1 窗口不重叠）。hits 已按分数降序。
         if self._group_by == "chunk":
             candidates = self._chunk_candidates(hits)
         else:
@@ -88,7 +88,8 @@ class Retriever:
         per_note: dict[str, int] = {}
         for hit in hits:
             sid = hit.source_id
-            if per_note.get(sid, 0) >= self._max_chunks_per_note:
+            if (self._max_chunks_per_note
+                    and per_note.get(sid, 0) >= self._max_chunks_per_note):
                 continue
             # 窗口为 ±1 邻块：同篇间距 ≤2 时窗口必然重叠，直接抑制
             if any(h.source_id == sid

@@ -178,6 +178,18 @@ def test_chunk_mode_keeps_multiple_chunks_per_note(tmp_path: Path):
     assert rr.calls[0][1] == ["a#0", "a#100", "b#5", "b#50"]  # 每篇上限 2
 
 
+def test_chunk_mode_unlimited_chunks_per_note(tmp_path: Path):
+    """0 = 不限：同一篇的互不重叠块全部进入精排（不再按篇截断）。"""
+    hits = [_hit("a", f"a#{i}", i) for i in (0, 10, 20, 30)]
+    rr = DictReranker({})
+    retriever = Retriever(FakeEmbedder(dim=DIM), rr, RecordingStore(hits),
+                          token_counter=len, recall_k=20, top_k=5,
+                          rerank_top_k=5, group_by="chunk",
+                          max_chunks_per_note=0)
+    retriever.search("查询")
+    assert rr.calls[0][1] == ["a#0", "a#10", "a#20", "a#30"]
+
+
 def test_chunk_mode_suppresses_adjacent_chunks(tmp_path: Path):
     hits = [_hit("a", "a#10", 10), _hit("a", "a#12", 12), _hit("a", "a#15", 15)]
     rr = DictReranker({})
