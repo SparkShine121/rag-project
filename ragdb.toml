@@ -26,7 +26,7 @@ recall_k = 20
 top_k = 5
 # 交叉编码精排只取召回分前 N 个候选（混合模式下为 RRF 融合分）；候选按 group_by 选择：
 # note=每篇保留分数最高的块（最多精排 N 篇不同笔记）；chunk=每篇最多 max_chunks_per_note
-# 块、相邻块抑制（±1 窗口不重叠）——延迟主项（M4 实测约 100ms/对：5 → 0.7-1.2s，
+# 块（0 = 不限）、相邻块抑制（±1 窗口不重叠）——延迟主项（M4 实测约 100ms/对：5 → 0.7-1.2s，
 # 10 → 2.4s；冒烟验证两者 top1 一致）
 rerank_top_k = 5
 # 精排分下限：低于此值视为不相关直接丢弃（0 = 关闭）。实测噪声 0.0005-0.0008，
@@ -34,12 +34,12 @@ rerank_top_k = 5
 min_rerank_score = 0.01
 # 结果分组粒度：note=一篇笔记一条；chunk=每块/页一条（同一 source_id 可重复出现）
 group_by = "chunk"
-# chunk 模式下同一篇笔记最多入选的块数（防长文垄断候选槽）
-max_chunks_per_note = 2
+# chunk 模式下同一篇笔记最多入选的块数（0 = 不限；需要防长文垄断时设正整数）
+max_chunks_per_note = 0
 # chunk 模式单条片段上限：字符近似（中文≈token）；0 = 不限制
 snippet_token_cap = 1200
-# 单次检索返回内容的 token 预算（超出从低分笔记起裁剪）
-token_budget = 3000
+# 单次检索返回内容的 token 预算（超出从低分笔记起裁剪；chunk 模式 5×1200 约需 6000）
+token_budget = 6000
 
 # ── 模型（改动需 ragdb rebuild ⚠️，向量维度与模型绑定）──
 # 嵌入模型（输出 1024 维，维度自动推导建表）

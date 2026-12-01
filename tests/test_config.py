@@ -9,7 +9,7 @@ from ragdb.config import Settings, SourceConfig
 def test_defaults():
     s = Settings.load(path=None)
     assert s.port == 8770 and s.interval_secs == 30
-    assert s.recall_k == 20 and s.top_k == 5 and s.token_budget == 3000
+    assert s.recall_k == 20 and s.top_k == 5 and s.token_budget == 6000
     assert s.chunk.min_chars == 100 and s.chunk.max_tokens == 500
     assert s.chunk.short_note_tokens == 600
     assert s.embed_model == "BAAI/bge-m3"
@@ -190,7 +190,7 @@ def test_retrieval_group_key_defaults(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("RAGDB_SNIPPET_TOKEN_CAP", raising=False)
     s = Settings.load(path=None)
     assert s.group_by == "note"
-    assert s.max_chunks_per_note == 2
+    assert s.max_chunks_per_note == 0
     assert s.snippet_token_cap == 1200
 
 
@@ -202,10 +202,18 @@ def test_group_by_rejects_unknown(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         Settings.load(path=cfg)
 
 
-def test_max_chunks_per_note_rejects_nonpositive(tmp_path: Path,
-                                                 monkeypatch: pytest.MonkeyPatch):
+def test_max_chunks_per_note_accepts_zero_as_unlimited(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delenv("RAGDB_MAX_CHUNKS_PER_NOTE", raising=False)
     cfg = tmp_path / "ragdb.toml"
     cfg.write_text("max_chunks_per_note = 0\n", encoding="utf-8")
+    assert Settings.load(path=cfg).max_chunks_per_note == 0
+
+
+def test_max_chunks_per_note_rejects_negative(tmp_path: Path,
+                                              monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("RAGDB_MAX_CHUNKS_PER_NOTE", raising=False)
+    cfg = tmp_path / "ragdb.toml"
+    cfg.write_text("max_chunks_per_note = -1\n", encoding="utf-8")
     with pytest.raises(ValidationError):
         Settings.load(path=cfg)
