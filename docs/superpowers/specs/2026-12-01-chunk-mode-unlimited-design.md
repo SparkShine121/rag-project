@@ -40,12 +40,12 @@ if self._max_chunks_per_note and per_note.get(sid, 0) >= self._max_chunks_per_no
 
 ### 3.3 聚合（`src/ragdb/retrieve/aggregator.py`）
 
-新增模块常量 `_MIN_TRUNCATED_SNIPPET_CHARS = 200`。仅在「因预算不足被截断」分支启用最小长度检查：
+新增模块常量 `_MIN_TRUNCATED_SNIPPET_CHARS = 200`。仅在 chunk 模式且「因预算不足被截断」分支启用最小长度检查（note 模式行为不变）：
 
 ```python
 if tok > remaining:
     content = content[:remaining]
-    if len(content) < _MIN_TRUNCATED_SNIPPET_CHARS:
+    if group_by == "chunk" and len(content) < _MIN_TRUNCATED_SNIPPET_CHARS:
         continue          # 残句不占返回位、不消耗预算
     tok = token_counter(content)
     if not content:

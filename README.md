@@ -8,7 +8,7 @@
 
 - **多知识源**：`ragdb.toml` 的 `[[sources]]` 同时接入 Obsidian vault、GitHub 仓库（公开/私有）与本地任意文件夹，来源前缀化互不冲突，增删来源自动清理孤儿索引
 - **多类型内容**：Markdown 按标题切块；代码文件启发式切块（符号名进标题链）；PDF 按页切块；扫描版 PDF 自动回退 **Apple Vision OCR**（本机推理）
-- **检索质量**：稠密向量 + BM25（ngram 分词，正文/标题双列）双路召回 top-20 → RRF 融合 → 精排候选按 `group_by` 选择（`note`=按笔记去重、每篇保留最高分块；`chunk`=每篇最多 `max_chunks_per_note` 块、相邻块抑制）→ 交叉编码精排前 5 篇（精排分低于 0.01 丢弃） → small-to-big 聚合（块检索单位、返回单位由 `group_by` 决定：`note`=笔记，`chunk`=块；token 预算裁剪）；`group_by = "chunk"` 时同一 `source_id` 可重复出现（不同页/段），默认 `note` 保持一笔记一条；`recall_mode = "dense"` 可一键回滚纯向量
+- **检索质量**：稠密向量 + BM25（ngram 分词，正文/标题双列）双路召回 top-20 → RRF 融合 → 精排候选按 `group_by` 选择（`note`=按笔记去重、每篇保留最高分块；`chunk`=每篇最多 `max_chunks_per_note` 块（0=不限）、相邻块抑制）→ 交叉编码精排前 5 篇（精排分低于 0.01 丢弃） → small-to-big 聚合（块检索单位、返回单位由 `group_by` 决定：`note`=笔记，`chunk`=块；token 预算裁剪）；`group_by = "chunk"` 时同一 `source_id` 可重复出现（不同页/段），默认 `note` 保持一笔记一条；`recall_mode = "dense"` 可一键回滚纯向量
 - **增量同步**：mtime → hash 两级对比，移动零重嵌入；GitHub 走 Git Blobs API，未变更文件零下载
 - **三通道接入**：stdio MCP（Claude/Hermes/OpenClaw）· Streamable HTTP MCP（`/mcp`）· REST API，全部只读
 - **隐私优先**：全链路本机运行（模型 MPS fp16、OCR 走系统 Vision 框架），vault 只读、单写者锁、无公网暴露
