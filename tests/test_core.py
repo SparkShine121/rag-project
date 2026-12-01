@@ -43,3 +43,12 @@ def test_core_wires_group_key_settings(tmp_path):
     assert core.retriever._group_by == "chunk"
     assert core.retriever._max_chunks_per_note == 3
     assert core.retriever._snippet_token_cap == 900
+
+
+def test_core_defaults_unlimited_chunks(tmp_path):
+    """默认配置下 chunk 模式不限制单篇块数（0=不限）。"""
+    settings = Settings.load(path=None).model_copy(
+        update={"data_dir": tmp_path, "vault_path": tmp_path}
+    )
+    core = Core.from_settings(settings)
+    assert core.retriever._max_chunks_per_note == 0
