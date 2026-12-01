@@ -67,6 +67,23 @@ def test_budget_trims_low_score_groups():
     assert len(results[0].snippets[0]) <= 15  # a 组自身被截断
 
 
+def test_chunk_mode_drops_tiny_truncated_snippet():
+    """预算截断后的残句（<200 字符）不占返回位。"""
+    ranked = [(_hit("a.md", 0, "甲" * 500), 0.9)]
+    results = aggregate(ranked, store=FakeStore({"a.md": ["甲" * 500]}),
+                        token_counter=_len, group_by="chunk", budget=100)
+    assert results == []
+
+
+def test_chunk_mode_keeps_natural_short_snippet():
+    """未被预算截断的自然短块保留，不套用残句门槛。"""
+    ranked = [(_hit("a.md", 0, "短" * 50), 0.9)]
+    results = aggregate(ranked, store=FakeStore({"a.md": ["短" * 50]}),
+                        token_counter=_len, group_by="chunk", budget=1000)
+    assert len(results) == 1
+    assert results[0].snippets == ["短" * 50]
+
+
 def test_empty_ranked():
     assert aggregate([], store=FakeStore({}), token_counter=_len) == []
 

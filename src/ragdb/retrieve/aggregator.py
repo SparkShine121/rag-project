@@ -9,6 +9,9 @@ from ragdb.store.vector_store import Hit
 
 TokenCounter = Callable[[str], int]
 
+# chunk 模式下预算截断后不足此长度的残句直接丢弃（自然短内容不适用）
+_MIN_TRUNCATED_SNIPPET_CHARS = 200
+
 
 def aggregate(
     ranked: list[tuple[Hit, float]], *, store,
@@ -67,6 +70,9 @@ def aggregate(
             break
         if tok > remaining:
             content = content[:remaining]  # 字符近似截断（budget 按 token 计的工程近似）
+            if (group_by == "chunk"
+                    and len(content) < _MIN_TRUNCATED_SNIPPET_CHARS):
+                continue  # 残句不占返回位，也不消耗预算
             tok = token_counter(content)
             if not content:
                 break
