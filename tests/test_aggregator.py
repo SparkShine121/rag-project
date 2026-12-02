@@ -89,12 +89,14 @@ def test_empty_ranked():
 
 
 def test_chunk_mode_one_result_per_chunk():
-    ranked = [(_hit("a.md", 0, "甲"), 0.9), (_hit("a.md", 1, "乙"), 0.8)]
-    results = aggregate(ranked, store=FakeStore({"a.md": ["甲", "乙"]}),
+    ranked = [(_hit("a.md", 0, "A0"), 0.9), (_hit("a.md", 3, "A3"), 0.8)]
+    results = aggregate(ranked,
+                        store=FakeStore({"a.md": ["A0", "A1", "A2", "A3", "A4"]}),
                         token_counter=_len, group_by="chunk")
     assert [r.source_id for r in results] == ["a.md", "a.md"]
     assert all(r.whole_note is False for r in results)
-    assert results[0].snippets == ["甲\n\n乙"]  # ±1 窗口
+    assert results[0].snippets == ["A0\n\nA1"]  # ±1 窗口
+    assert results[1].snippets == ["A2\n\nA3\n\nA4"]
 
 
 def test_chunk_mode_dedupes_identical_chunk():
@@ -102,6 +104,45 @@ def test_chunk_mode_dedupes_identical_chunk():
     results = aggregate(ranked, store=FakeStore({"a.md": ["甲"]}),
                         token_counter=_len, group_by="chunk")
     assert len(results) == 1
+
+
+def test_chunk_mode_partial_overlap_merges():
+    """部分重叠的 ±1 窗口合并为一条并集片段。"""
+    ranked = [(_hit("a.md", 1, "乙"), 0.9), (_hit("a.md", 2, "丙"), 0.8)]
+    store = FakeStore({"a.md": ["甲", "乙", "丙", "丁"]})
+    results = aggregate(ranked, store=store, token_counter=_len,
+                        group_by="chunk", snippet_token_cap=100)
+    assert len(results) == 1
+    assert results[0].snippets == ["甲\n\n乙\n\n丙\n\n丁"]
+    assert results[0].score_rerank == 0.9
+
+
+def test_chunk_mode_full_overlap_skips():
+    """窗口完全被已保留窗口覆盖时跳过，不占返回位。"""
+    ranked = [(_hit("a.md", 1, "乙"), 0.9), (_hit("a.md", 0, "甲"), 0.8)]
+    store = FakeStore({"a.md": ["甲", "乙", "丙"]})
+    results = aggregate(ranked, store=store, token_counter=_len, group_by="chunk")
+    assert len(results) == 1
+    assert results[0].snippets == ["甲\n\n乙\n\n丙"]
+
+
+def test_chunk_mode_no_merge_when_union_exceeds_cap():
+    """并集装不进片段上限时保留两条，宁可有重叠也不丢内容。"""
+    ranked = [(_hit("a.md", 1, "乙"), 0.9), (_hit("a.md", 2, "丙"), 0.8)]
+    store = FakeStore({"a.md": ["甲", "乙", "丙", "丁"]})
+    results = aggregate(ranked, store=store, token_counter=_len,
+                        group_by="chunk", snippet_token_cap=2)
+    assert len(results) == 2
+
+
+def test_chunk_mode_fills_top_k_after_dedupe():
+    """去重合并后不足 top_k 时，继续向后扫描候选补足。"""
+    ranked = [(_hit("a.md", 1, "乙"), 0.9), (_hit("a.md", 2, "丙"), 0.8),
+              (_hit("a.md", 5, "己"), 0.7)]
+    store = FakeStore({"a.md": ["甲", "乙", "丙", "丁", "戊", "己", "庚"]})
+    results = aggregate(ranked, store=store, token_counter=_len,
+                        group_by="chunk", limit=2)
+    assert [r.snippets[0][:1] for r in results] == ["甲", "戊"]
 
 
 def test_chunk_mode_applies_snippet_cap():

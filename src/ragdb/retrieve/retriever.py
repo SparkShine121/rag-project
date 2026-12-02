@@ -64,9 +64,18 @@ class Retriever:
                 key=lambda p: p[1], reverse=True,
             )
             if score >= self._min_score
-        ][:k]
+        ]
+        if self._group_by == "chunk":
+            # 返回层窗口去重后再计 top_k，故不预切：去重合并会减少条数，
+            # 需要继续向后扫描候选补足
+            return aggregate(
+                ranked, store=self._store, token_counter=self._counter,
+                budget=self._budget, short_note_tokens=self._short,
+                group_by=self._group_by,
+                snippet_token_cap=self._snippet_token_cap, limit=k,
+            )
         return aggregate(
-            ranked, store=self._store, token_counter=self._counter,
+            ranked[:k], store=self._store, token_counter=self._counter,
             budget=self._budget, short_note_tokens=self._short,
             group_by=self._group_by, snippet_token_cap=self._snippet_token_cap,
         )
