@@ -21,14 +21,14 @@ recall_mode = "hybrid"
 # RRF 融合常数 K（仅 hybrid 生效）：官方默认 60，越大越平滑；最小 1
 rrf_k = 60
 # 向量召回候选数（进重排前的池子）
-recall_k = 20
+recall_k = 60
 # 最终返回条数
-top_k = 5
+top_k =10
 # 交叉编码精排只取召回分前 N 个候选（混合模式下为 RRF 融合分）；候选按 group_by 选择：
 # note=每篇保留分数最高的块（最多精排 N 篇不同笔记）；chunk=每篇最多 max_chunks_per_note
 # 块（0 = 不限）、相邻块抑制（±1 窗口不重叠）——延迟主项（M4 实测约 100ms/对：5 → 0.7-1.2s，
 # 10 → 2.4s；冒烟验证两者 top1 一致）
-rerank_top_k = 5
+rerank_top_k = 20
 # 精排分下限：低于此值视为不相关直接丢弃（0 = 关闭）。实测噪声 0.0005-0.0008，
 # 相关结果 ≥ 0.05
 min_rerank_score = 0.01
@@ -39,7 +39,7 @@ max_chunks_per_note = 0
 # chunk 模式单条片段上限：字符近似（中文≈token）；0 = 不限制
 snippet_token_cap = 1200
 # 单次检索返回内容的 token 预算（超出从低分笔记起裁剪；chunk 模式 5×1200 约需 6000）
-token_budget = 6000
+token_budget = 600000000000
 
 # ── 模型（改动需 ragdb rebuild ⚠️，向量维度与模型绑定）──
 # 嵌入模型（输出 1024 维，维度自动推导建表）
