@@ -190,15 +190,16 @@ def test_chunk_mode_unlimited_chunks_per_note(tmp_path: Path):
     assert rr.calls[0][1] == ["a#0", "a#10", "a#20", "a#30"]
 
 
-def test_chunk_mode_suppresses_adjacent_chunks(tmp_path: Path):
+def test_chunk_mode_keeps_adjacent_chunks(tmp_path: Path):
+    """候选层不再抑制相邻块，全部进入精排；重复由返回层窗口去重处理。"""
     hits = [_hit("a", "a#10", 10), _hit("a", "a#12", 12), _hit("a", "a#15", 15)]
     rr = DictReranker({})
     retriever = Retriever(FakeEmbedder(dim=DIM), rr, RecordingStore(hits),
                           token_counter=len, recall_k=20, top_k=5,
                           rerank_top_k=5, group_by="chunk",
-                          max_chunks_per_note=2)
+                          max_chunks_per_note=0)
     retriever.search("查询")
-    assert rr.calls[0][1] == ["a#10", "a#15"]  # |12-10|=2 抑制，窗口会重叠
+    assert rr.calls[0][1] == ["a#10", "a#12", "a#15"]
 
 
 def test_chunk_mode_returns_one_result_per_chunk(tmp_path: Path):
