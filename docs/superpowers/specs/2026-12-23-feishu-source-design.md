@@ -85,7 +85,7 @@ bitables = [
 
 #### 多维表格映射
 
-- Base 表枚举：`base +table-list --base-token <base_token>`；兼容表项键 `id`/`table_id` 与 `name`/`table_name`。
+- Base 表枚举：`base +table-list --base-token <base_token>`；兼容表项键 `id`/`table_id` 与 `name`/`table_name`。若响应 `has_more` 为真或 `total > 已返回表数`，按 fail-closed 抛出 `LarkCliError`（保留该 Base 既有索引，不自动翻页——单页上限外的表不处理，避免把截断表误判为删除）。
 - 若配置了 `table`，仅处理该表；找不到指定表记入失败并保留该表既有状态。
 - 读取记录：`base +record-list --base-token ... --table-id ... [--view-id ...]`，按 `offset` 从 0 开始，以 `has_more` / `next_offset` 翻页，直到完整；`next_offset` 缺失或未递增视为错误（防止无限循环）。
 - **每条记录一篇文档**：
