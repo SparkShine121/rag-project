@@ -226,6 +226,16 @@ class FeishuConnector(SourceConnector):
         tables = data.get("tables")
         if not isinstance(tables, list):
             raise LarkCliError("lark-cli 返回的 tables 不是列表")
+        if data.get("has_more"):
+            raise LarkCliError(
+                f"lark-cli 返回的数据表列表未完整获取（has_more={data.get('has_more')!r}，"
+                "存在分页/截断）——拒绝处理以避免误删")
+        total = data.get("total")
+        if (isinstance(total, int) and not isinstance(total, bool)
+                and total > len(tables)):
+            raise LarkCliError(
+                f"lark-cli 返回的数据表列表未完整获取（已获取 {len(tables)}，"
+                f"total={total}，可能分页/截断）——拒绝处理以避免误删")
         out: list[tuple[str, str]] = []
         for item in tables:
             if not isinstance(item, dict):

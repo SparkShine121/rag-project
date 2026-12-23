@@ -463,6 +463,58 @@ def test_max_files_cap_preserves_known(
                for sid, reason in cs.failed)
 
 
+@pytest.mark.parametrize("extra", [
+    {"total": 2},
+    {"has_more": True},
+])
+def test_table_list_truncated_fails_closed_fetches_changes(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, extra: dict):
+    tables_entry = {"tables": [{"id": "tblA", "name": "表A"}], **extra}
+    wrapper, _, _ = _setup_fake(tmp_path, monkeypatch, {
+        "tables": {"base1": tables_entry},
+        "records": {
+            "base1/tblA": {"records": [{"record_id": "r1", "标题": "一"}]},
+        },
+    })
+    conn = _connector(wrapper, bitables=["base1"])
+    known = {"bitables/base1/tblA/r1.md": (0.0, 3, "h")}
+    cs = conn.fetch_changes(known)
+    assert cs.unchanged == 1
+    assert cs.deleted == []
+    assert cs.added == [] and cs.modified == []
+    assert any(sid == "bitables/base1/" and "未完整获取" in reason
+               for sid, reason in cs.failed)
+
+
+def test_table_list_total_zero_or_missing_is_allowed(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    wrapper, _, _ = _setup_fake(tmp_path, monkeypatch, {
+        "tables": {"base1": {"tables": [{"id": "tblA", "name": "表A"}],
+                             "total": 0}},
+        "records": {
+            "base1/tblA": {"records": [{"record_id": "r1", "标题": "一"}]},
+        },
+    })
+    conn = _connector(wrapper, bitables=["base1"])
+    docs = conn.fetch_all()
+    assert [d.source_id for d in docs] == ["bitables/base1/tblA/r1.md"]
+
+    class _NoTotalRunner:
+        def run_json(self, args: list[str]) -> dict:
+            return {"tables": [{"id": "tblA", "name": "表A"}]}
+
+        def record_page(self, base_token: str, table_id: str,
+                        view_id: str | None = None, offset: int = 0,
+                        limit: int = 2000) -> RecordPage:
+            return RecordPage(records=[{"record_id": "r1"}],
+                              has_more=False, next_offset=None)
+
+    conn2 = _connector(Path("/nonexistent/lark-cli"), bitables=["base1"],
+                       runner=_NoTotalRunner())
+    assert [d.source_id for d in conn2.fetch_all()] == [
+        "bitables/base1/tblA/r1.md"]
+
+
 def test_record_missing_record_id_fails_table(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     wrapper, _, _ = _setup_fake(tmp_path, monkeypatch, {

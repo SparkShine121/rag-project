@@ -88,14 +88,18 @@ def _cmd_table_list(opts: dict[str, str], scenario: dict) -> None:
         _fail(f"未知 Base: {base}", identity)
     entry = tables_map[base]
     _entry_error(entry, identity)
+    data: dict = {}
     if isinstance(entry, list):
         tables = entry
-        total = len(tables)
+        data["tables"] = tables
+        data["total"] = len(tables)
     else:
         tables = entry.get("tables", [])
-        total = entry.get("total", len(tables))
-    payload = {"ok": True, "identity": identity,
-               "data": {"tables": tables, "total": total}}
+        data["tables"] = tables
+        data["total"] = entry.get("total", len(tables))
+        if "has_more" in entry:
+            data["has_more"] = entry["has_more"]
+    payload = {"ok": True, "identity": identity, "data": data}
     sys.stdout.write(json.dumps(payload, ensure_ascii=False) + "\n")
 
 

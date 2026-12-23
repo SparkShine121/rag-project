@@ -129,7 +129,11 @@ class LarkCliRunner:
                 raise LarkCliError(f"lark-cli 记录拉取失败：{detail}")
             if payload.get("ok") is True:
                 data = payload.get("data")
-                manifest = data if isinstance(data, dict) else {}
+                if not isinstance(data, dict):
+                    raise LarkCliError(
+                        f"lark-cli 记录拉取返回的 data 不是对象：{type(data).__name__}"
+                    )
+                manifest = data
             else:
                 manifest = payload
             records_path = Path(tmpdir) / "records.ndjson"

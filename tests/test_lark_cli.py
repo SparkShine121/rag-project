@@ -218,6 +218,22 @@ def test_record_page_accepts_envelope_manifest(tmp_path: Path):
     assert page.next_offset == 5
 
 
+@pytest.mark.parametrize("data", ["bad", [], 123])
+def test_record_page_envelope_non_dict_data_raises(tmp_path: Path,
+                                                   data: object):
+    script = tmp_path / "bad-data-cli"
+    script.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' '{\"record_id\":\"r1\"}' > records.ndjson\n"
+        f"echo '{{\"ok\":true,\"data\":{json.dumps(data)}}}'\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError, match="data"):
+        runner.record_page("base", "tbl")
+
+
 def test_record_page_missing_ndjson_file_raises(tmp_path: Path):
     script = tmp_path / "no-file-cli"
     script.write_text(

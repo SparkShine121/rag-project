@@ -26,7 +26,7 @@ uv run ragdb search "你的查询"       # 命令行检索
 uv run ragdb serve                  # 常驻服务（REST :8770 + /mcp + 30s 后台同步）
 ```
 
-### 配置飞书数据源（可选）
+## 配置飞书数据源（可选）
 
 飞书文档与多维表格经官方 `lark-cli` 只读拉取，需先安装 CLI 并完成登录：
 
@@ -45,7 +45,7 @@ type = "feishu"
 cli_bin = "lark-cli"          # 可选：lark-cli 可执行文件路径，默认 lark-cli
 identity = "user"             # 可选：user（默认）| bot，传给 CLI 的 --as
 timeout_secs = 60             # 可选：单次 CLI 调用超时（秒），默认 60
-docs = [                      # 飞书云文档：支持 /docx/、/wiki/ URL 或裸 token
+docs = [                      # 飞书云文档：支持 /docx/、/wiki/、/docs/ URL 或裸 token
   "https://xxx.feishu.cn/docx/xxxxxxxx",
 ]
 bitables = [                  # 多维表格：支持 /base/<token> URL（可带 table/view 参数）或裸 base token
@@ -55,13 +55,15 @@ bitables = [                  # 多维表格：支持 /base/<token> URL（可带
 
 多维表格每条记录渲染为一篇 Markdown 入库；同步时单文档/单表失败保留旧索引。
 
-接入 Claude Code / Desktop（`mcpServers`）：
+## 接入 Claude Code / Desktop（`mcpServers`）
 
 ```json
 { "ragdb": { "command": "uv", "args": ["run", "ragdb-mcp"], "cwd": "<本项目路径>" } }
 ```
 
-接入 Hermes：推荐用仓库自带的 **`ragdb-mcp-launcher.sh`** 启动器（自动固定 cwd、启用模型离线模式、直连 venv 入口，不依赖 uv/PATH）：
+## 接入 Hermes
+
+推荐用仓库自带的 **`ragdb-mcp-launcher.sh`** 启动器（自动固定 cwd、启用模型离线模式、直连 venv 入口，不依赖 uv/PATH）：
 
 ```yaml
 # ~/.hermes/config.yaml
