@@ -6,7 +6,7 @@
 
 ## 功能特性
 
-- **多知识源**：`ragdb.toml` 的 `[[sources]]` 同时接入 Obsidian vault、GitHub 仓库（公开/私有）与本地任意文件夹，来源前缀化互不冲突，增删来源自动清理孤儿索引
+- **多知识源**：`ragdb.toml` 的 `[[sources]]` 同时接入 Obsidian vault、GitHub 仓库（公开/私有）、本地任意文件夹与飞书云文档/多维表格（经官方 `lark-cli`，只读，多维表格每记录一篇，单资源失败保留旧索引），来源前缀化互不冲突，增删来源自动清理孤儿索引
 - **多类型内容**：Markdown 按标题切块；代码文件启发式切块（符号名进标题链）；PDF 按页切块；扫描版 PDF 自动回退 **Apple Vision OCR**（本机推理）
 - **检索质量**：稠密向量 + BM25（ngram 分词，正文/标题双列）双路召回 top-20 → RRF 融合 → 精排候选按 `group_by` 选择（`note`=按笔记去重、每篇保留最高分块；`chunk`=每篇最多 `max_chunks_per_note` 块（0=不限），返回层按 ±1 窗口去重）→ 交叉编码精排前 5 篇（精排分低于 0.01 丢弃） → small-to-big 聚合（块检索单位、返回单位由 `group_by` 决定：`note`=笔记，`chunk`=块；token 预算裁剪）；`group_by = "chunk"` 时同一 `source_id` 可重复出现（不同页/段），默认 `note` 保持一笔记一条；`recall_mode = "dense"` 可一键回滚纯向量
 - **增量同步**：mtime → hash 两级对比，移动零重嵌入；GitHub 走 Git Blobs API，未变更文件零下载
@@ -25,6 +25,35 @@ uv run ragdb sync                   # 建索引（模型首次下载约 4.5GB，
 uv run ragdb search "你的查询"       # 命令行检索
 uv run ragdb serve                  # 常驻服务（REST :8770 + /mcp + 30s 后台同步）
 ```
+
+### 配置飞书数据源（可选）
+
+飞书文档与多维表格经官方 `lark-cli` 只读拉取，需先安装 CLI 并完成登录：
+
+```bash
+npx @larksuite/cli@latest install   # 安装 lark-cli
+lark-cli config init                # 初始化配置
+lark-cli auth login                 # 登录飞书账号
+```
+
+在 `ragdb.toml` 中追加来源（`docs` 与 `bitables` 至少配置一项）：
+
+```toml
+[[sources]]
+name = "feishu"
+type = "feishu"
+cli_bin = "lark-cli"          # 可选：lark-cli 可执行文件路径，默认 lark-cli
+identity = "user"             # 可选：user（默认）| bot，传给 CLI 的 --as
+timeout_secs = 60             # 可选：单次 CLI 调用超时（秒），默认 60
+docs = [                      # 飞书云文档：支持 /docx/、/wiki/ URL 或裸 token
+  "https://xxx.feishu.cn/docx/xxxxxxxx",
+]
+bitables = [                  # 多维表格：支持 /base/<token> URL（可带 table/view 参数）或裸 base token
+  "https://xxx.feishu.cn/base/bascnxxxxxxxx?table=tblxxxxxxxx&view=vewxxxxxxxx",
+]
+```
+
+多维表格每条记录渲染为一篇 Markdown 入库；同步时单文档/单表失败保留旧索引。
 
 接入 Claude Code / Desktop（`mcpServers`）：
 
@@ -64,6 +93,7 @@ mcp_servers:
 | v0.1.3.1 | stdio MCP（ragdb-mcp）接入同一 TTL 空闲卸载：进程保持存活仅释放权重，agent 会话连接不断开 |
 | v0.1.3.2 | serve 空闲自杀（supervised exit）：launchd 监督下空闲超 TTL 整进程退出并秒级重启（空闲内存 ~250MB），agent 下次调用透明重连 |
 | v0.1.4 | 混合检索：dense + BM25（ngram，正文/标题双列）+ RRF 融合；`recall_mode`/`rrf_k` 可配；移除检索侧 tags 过滤（浏览仍可用 `list_notes(tag=)`） |
+| v0.1.5（开发中） | 飞书数据源：经官方 `lark-cli` 只读接入飞书文档与多维表格（每记录一篇，失败保留旧索引） |
 
 ## 开发
 

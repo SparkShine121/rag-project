@@ -5,6 +5,7 @@ import pytest
 from ragdb.config import Settings, SourceConfig
 from ragdb.ingest.connector import ObsidianConnector
 from ragdb.ingest.factory import build_connectors
+from ragdb.ingest.feishu import FeishuConnector
 from ragdb.ingest.github import GitHubConnector
 from ragdb.ingest.multi import MultiSourceConnector
 
@@ -40,6 +41,42 @@ def test_github_token_env_missing_rejects():
                        token_env="MISSING_TOKEN_XYZ")
     with pytest.raises(ValueError, match="MISSING_TOKEN_XYZ"):
         build_connectors(_settings(cfg))
+
+
+def test_feishu_source_builds_connector(tmp_path):
+    fake = tmp_path / "lark-cli"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    cfg = SourceConfig(name="feishu", type="feishu", docs=["tok123"],
+                       cli_bin=str(fake))
+    items = build_connectors(_settings(cfg))
+    assert len(items) == 1
+    assert items[0][0].name == "feishu"
+    assert isinstance(items[0][1], FeishuConnector)
+
+
+def test_feishu_missing_cli_rejects():
+    cfg = SourceConfig(name="feishu", type="feishu", docs=["tok123"],
+                       cli_bin="definitely-missing-lark-cli-xyz")
+    with pytest.raises(ValueError, match="lark-cli|安装|auth") as exc_info:
+        build_connectors(_settings(cfg))
+    msg = str(exc_info.value)
+    assert "feishu" in msg
+    assert "definitely-missing-lark-cli-xyz" in msg
+    assert "npx @larksuite/cli@latest install" in msg
+    assert "lark-cli config init" in msg
+    assert "lark-cli auth login" in msg
+
+
+def test_factory_passes_ingest_cfg_to_feishu(tmp_path):
+    fake = tmp_path / "lark-cli"
+    fake.write_text("#!/bin/sh\n")
+    fake.chmod(0o755)
+    cfg = SourceConfig(name="feishu", type="feishu", docs=["tok123"],
+                       cli_bin=str(fake), max_files_per_source=7)
+    items = build_connectors(_settings(cfg))
+    assert isinstance(items[0][1], FeishuConnector)
+    assert items[0][1]._ingest.max_files_per_source == 7
 
 
 def test_multi_source_wrapped_in_multi_connector(tmp_path):

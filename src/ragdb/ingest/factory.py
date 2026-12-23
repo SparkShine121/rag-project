@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 
 from ragdb.config import Settings, SourceConfig
 from ragdb.ingest.connector import ObsidianConnector, SourceConnector
+from ragdb.ingest.feishu import FeishuConnector
 from ragdb.ingest.folder import FolderConnector
 from ragdb.ingest.github import GitHubConnector
 
@@ -37,6 +39,15 @@ def build_connectors(settings: Settings) -> list[tuple[SourceConfig, SourceConne
                 )
             items.append((cfg, GitHubConnector(cfg, token=token,
                                  ingest_cfg=settings.effective_ingest(cfg))))
+        elif cfg.type == "feishu":
+            if shutil.which(cfg.cli_bin) is None:
+                raise ValueError(
+                    f"飞书源 '{cfg.name}' 找不到 CLI：{cfg.cli_bin}——请先安装："
+                    f"npx @larksuite/cli@latest install，"
+                    f"并完成初始化与登录：lark-cli config init / lark-cli auth login"
+                )
+            items.append((cfg, FeishuConnector(
+                cfg, ingest_cfg=settings.effective_ingest(cfg))))
         else:  # pragma: no cover —— Literal 类型约束兜底
             raise ValueError(f"未知来源类型: {cfg.type}")
     return items
