@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+from ragdb.ingest.lark_cli import LarkCliError, LarkCliRunner
+
+FAKE_CLI = Path(__file__).parent / "fake_lark_cli.py"
+
+
+def _write_wrapper(tmp_path: Path, name: str = "lark-cli") -> Path:
+    wrapper = tmp_path / name
+    wrapper.write_text(
+        f'#!/bin/sh\nexec "{sys.executable}" "{FAKE_CLI}" "$@"\n',
+        encoding="utf-8",
+    )
+    wrapper.chmod(0o755)
+    return wrapper
+
+
+def _setup_fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                scenario: dict) -> tuple[Path, Path]:
+    wrapper = _write_wrapper(tmp_path)
+    scenario_path = tmp_path / "scenario.json"
+    scenario_path.write_text(json.dumps(scenario, ensure_ascii=False),
+                             encoding="utf-8")
+    log_path = tmp_path / "calls.jsonl"
+    monkeypatch.setenv("FAKE_LARK_SCENARIO", str(scenario_path))
+    monkeypatch.setenv("FAKE_LARK_LOG", str(log_path))
+    return wrapper, log_path
+
+
+def _calls(log_path: Path) -> list[list[str]]:
+    return [json.loads(line) for line in
+            log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def test_run_json_parses_docs_and_passes_flags(tmp_path: Path,
+                                               monkeypatch: pytest.MonkeyPatch):
+    wrapper, log_path = _setup_fake(tmp_path, monkeypatch, {
+        "docs": {
+            "https://x/docx/abc": {
+                "document_id": "abc",
+                "revision_id": "rev1",
+                "content": "# T\n正文",
+            },
+        },
+    })
+    runner = LarkCliRunner(binary=str(wrapper))
+    data = runner.run_json([
+        "docs", "+fetch", "--doc", "https://x/docx/abc",
+        "--doc-format", "markdown",
+    ])
+    assert data["document"]["content"] == "# T\n正文"
+    assert data["document"]["document_id"] == "abc"
+
+    argv = _calls(log_path)[0]
+    assert "--doc" in argv and "https://x/docx/abc" in argv
+    idx = argv.index("--doc-format")
+    assert argv[idx + 1] == "markdown"
+    as_idx = argv.index("--as")
+    assert argv[as_idx + 1] == "user"
+    fmt_idx = argv.index("--format")
+    assert argv[fmt_idx + 1] == "json"
+
+
+def test_run_json_identity_bot(tmp_path: Path,
+                               monkeypatch: pytest.MonkeyPatch):
+    wrapper, log_path = _setup_fake(tmp_path, monkeypatch, {
+        "docs": {"tok": {"document_id": "tok", "content": "x"}},
+    })
+    runner = LarkCliRunner(binary=str(wrapper), identity="bot")
+    runner.run_json(["docs", "+fetch", "--doc", "tok"])
+    argv = _calls(log_path)[0]
+    as_idx = argv.index("--as")
+    assert argv[as_idx + 1] == "bot"
+
+
+def test_run_json_error_envelope_includes_message_and_hint(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    wrapper, _ = _setup_fake(tmp_path, monkeypatch, {
+        "docs": {
+            "tok": {"error": {
+                "message": "permission denied",
+                "hint": "run lark-cli auth login",
+            }},
+        },
+    })
+    runner = LarkCliRunner(binary=str(wrapper))
+    with pytest.raises(LarkCliError) as exc:
+        runner.run_json(["docs", "+fetch", "--doc", "tok"])
+    msg = str(exc.value)
+    assert "permission denied" in msg
+    assert "run lark-cli auth login" in msg
+
+
+def test_run_json_non_json_stderr_nonzero_exit(tmp_path: Path):
+    script = tmp_path / "bad-cli"
+    script.write_text("#!/bin/sh\necho 'boom stderr text' >&2\nexit 2\n",
+                      encoding="utf-8")
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError) as exc:
+        runner.run_json(["docs", "+fetch", "--doc", "tok"])
+    assert "boom stderr text" in str(exc.value)
+
+
+def test_run_json_timeout(tmp_path: Path):
+    script = tmp_path / "slow-cli"
+    script.write_text("#!/bin/sh\nsleep 2\n", encoding="utf-8")
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script), timeout_secs=0.1)
+    with pytest.raises(LarkCliError, match="超时"):
+        runner.run_json(["docs", "+fetch", "--doc", "tok"])
+
+
+def test_record_page_pagination_and_flags(tmp_path: Path,
+                                          monkeypatch: pytest.MonkeyPatch):
+    wrapper, log_path = _setup_fake(tmp_path, monkeypatch, {
+        "records": {
+            "base/tbl": {"records": [
+                {"record_id": "rec1", "标题": "A"},
+                {"record_id": "rec2", "标题": "B"},
+                {"record_id": "rec3", "标题": "C"},
+            ]},
+        },
+    })
+    runner = LarkCliRunner(binary=str(wrapper))
+
+    page1 = runner.record_page("base", "tbl", offset=0, limit=2)
+    assert page1.records == [
+        {"record_id": "rec1", "标题": "A"},
+        {"record_id": "rec2", "标题": "B"},
+    ]
+    assert page1.has_more is True
+    assert page1.next_offset == 2
+
+    page2 = runner.record_page("base", "tbl", offset=2, limit=2, view_id="vew1")
+    assert page2.records == [{"record_id": "rec3", "标题": "C"}]
+    assert page2.has_more is False
+    assert page2.next_offset is None
+
+    calls = _calls(log_path)
+    first, second = calls[0], calls[1]
+    assert "--format" in second
+    idx = second.index("--format")
+    assert second[idx + 1] == "ndjson"
+    out_idx = second.index("--output")
+    assert second[out_idx + 1] == "records.ndjson"
+    v_idx = second.index("--view-id")
+    assert second[v_idx + 1] == "vew1"
+    assert "--view-id" not in first
+
+
+def test_record_page_error_envelope(tmp_path: Path,
+                                    monkeypatch: pytest.MonkeyPatch):
+    wrapper, _ = _setup_fake(tmp_path, monkeypatch, {
+        "records": {"base/tbl": {"error": "table not found"}},
+    })
+    runner = LarkCliRunner(binary=str(wrapper))
+    with pytest.raises(LarkCliError, match="table not found"):
+        runner.record_page("base", "tbl")

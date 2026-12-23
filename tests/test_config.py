@@ -217,3 +217,38 @@ def test_max_chunks_per_note_rejects_negative(tmp_path: Path,
     cfg.write_text("max_chunks_per_note = -1\n", encoding="utf-8")
     with pytest.raises(ValidationError):
         Settings.load(path=cfg)
+
+
+# ---------- feishu 数据源配置 ----------
+
+def test_feishu_requires_docs_or_bitables():
+    with pytest.raises(ValueError, match="docs|bitables"):
+        SourceConfig(name="feishu", type="feishu")
+
+
+@pytest.mark.parametrize("field", ["docs", "bitables"])
+@pytest.mark.parametrize("bad_item", ["", "   ", "\t"])
+def test_feishu_rejects_blank_items(field: str, bad_item: str):
+    with pytest.raises(ValueError):
+        SourceConfig(name="feishu", type="feishu", **{field: [bad_item]})
+
+
+def test_feishu_accepts_docs_and_identity():
+    cfg = SourceConfig(name="feishu", type="feishu", docs=["docxToken"],
+                       identity="bot")
+    assert cfg.docs == ["docxToken"]
+    assert cfg.bitables is None and cfg.identity == "bot"
+
+
+def test_feishu_defaults():
+    cfg = SourceConfig(name="feishu", type="feishu", bitables=["baseToken"])
+    assert cfg.cli_bin == "lark-cli"
+    assert cfg.identity == "user"
+    assert cfg.timeout_secs == 60
+
+
+@pytest.mark.parametrize("bad", [0, -1])
+def test_feishu_timeout_must_be_positive(bad: int):
+    with pytest.raises(ValidationError):
+        SourceConfig(name="feishu", type="feishu", docs=["docxToken"],
+                     timeout_secs=bad)

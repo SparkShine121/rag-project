@@ -35,11 +35,16 @@ class SourceConfig(BaseModel):
     """知识源配置：name 即 source_id 前缀（如 myrepo/docs/README.md）。"""
 
     name: str
-    type: Literal["obsidian", "github", "folder"] = "obsidian"
+    type: Literal["obsidian", "github", "folder", "feishu"] = "obsidian"
     path: str | None = None        # obsidian / folder 源
     repo: str | None = None        # github 源："owner/repo"
     ref: str = "main"
     token_env: str | None = None   # 私有仓库 token 的环境变量名；None = 匿名（公开仓库）
+    docs: list[str] | None = None      # feishu 文档 URL 或裸 token
+    bitables: list[str] | None = None  # feishu 多维表格 URL 或裸 base token
+    cli_bin: str = "lark-cli"          # feishu CLI 可执行文件
+    identity: Literal["user", "bot"] = "user"
+    timeout_secs: int = Field(default=60, gt=0)
     include_exts: list[str] | None = None   # None = 用全局 ingest.include_exts
     max_file_mb: int | None = None          # None = 用全局 ingest.max_file_mb
     max_files_per_source: int | None = None  # None = 用全局 ingest.max_files_per_source
@@ -54,6 +59,15 @@ class SourceConfig(BaseModel):
             raise ValueError("github 缺 repo")
         if self.type in ("obsidian", "folder") and not self.path:
             raise ValueError(f"{self.type} 缺 path")
+        if self.type == "feishu":
+            if not (self.docs or self.bitables):
+                raise ValueError("feishu 需至少配置 docs 或 bitables 之一")
+            for field_name in ("docs", "bitables"):
+                for item in getattr(self, field_name) or []:
+                    if not item.strip():
+                        raise ValueError(
+                            f"feishu {field_name} 不能包含空字符串或纯空白项: {item!r}"
+                        )
         return self
 
 
