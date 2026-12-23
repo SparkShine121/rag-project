@@ -74,6 +74,7 @@ class LarkCliRunner:
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
+                errors="replace",
                 timeout=self._timeout_secs,
                 check=False,
                 cwd=cwd,
@@ -136,7 +137,7 @@ class LarkCliRunner:
                 raise LarkCliError("lark-cli 未生成记录文件 records.ndjson")
             records: list[dict] = []
             for lineno, line in enumerate(
-                    records_path.read_text(encoding="utf-8").splitlines(), start=1):
+                    records_path.read_text(encoding="utf-8", errors="replace").splitlines(), start=1):
                 if not line.strip():
                     continue
                 try:

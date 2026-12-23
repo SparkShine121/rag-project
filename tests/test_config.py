@@ -229,7 +229,7 @@ def test_feishu_requires_docs_or_bitables():
 @pytest.mark.parametrize("field", ["docs", "bitables"])
 @pytest.mark.parametrize("bad_item", ["", "   ", "\t"])
 def test_feishu_rejects_blank_items(field: str, bad_item: str):
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="docs|bitables"):
         SourceConfig(name="feishu", type="feishu", **{field: [bad_item]})
 
 

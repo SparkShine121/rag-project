@@ -110,11 +110,50 @@ def test_run_json_non_json_stderr_nonzero_exit(tmp_path: Path):
 
 def test_run_json_timeout(tmp_path: Path):
     script = tmp_path / "slow-cli"
-    script.write_text("#!/bin/sh\nsleep 2\n", encoding="utf-8")
+    script.write_text("#!/bin/sh\nexec sleep 2\n", encoding="utf-8")
     script.chmod(0o755)
     runner = LarkCliRunner(binary=str(script), timeout_secs=0.1)
     with pytest.raises(LarkCliError, match="超时"):
         runner.run_json(["docs", "+fetch", "--doc", "tok"])
+
+
+def test_run_json_non_utf8_stderr_raises_lark_cli_error(tmp_path: Path):
+    script = tmp_path / "binary-cli"
+    script.write_bytes(
+        b"#!/bin/sh\nprintf '\\377\\376 bad bytes\\n' >&2\nexit 3\n"
+    )
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError, match="bad bytes"):
+        runner.run_json(["docs", "+fetch", "--doc", "tok"])
+
+
+def test_run_json_missing_binary_hint(tmp_path: Path):
+    runner = LarkCliRunner(binary=str(tmp_path / "no-such-lark-cli"))
+    with pytest.raises(LarkCliError) as exc:
+        runner.run_json(["docs", "+fetch", "--doc", "tok"])
+    msg = str(exc.value)
+    assert "找不到飞书 CLI" in msg
+    assert "npx @larksuite/cli@latest install" in msg
+
+
+def test_run_json_without_data_returns_whole_payload(tmp_path: Path):
+    script = tmp_path / "no-data-cli"
+    script.write_text(
+        '#!/bin/sh\necho \'{"ok": true, "foo": "bar"}\'\n', encoding="utf-8")
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    assert runner.run_json(["docs", "+fetch"]) == {"ok": True, "foo": "bar"}
+
+
+def test_run_json_non_dict_data_raises(tmp_path: Path):
+    script = tmp_path / "list-data-cli"
+    script.write_text(
+        '#!/bin/sh\necho \'{"ok": true, "data": ["x"]}\'\n', encoding="utf-8")
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError, match="data"):
+        runner.run_json(["docs", "+fetch"])
 
 
 def test_record_page_pagination_and_flags(tmp_path: Path,
@@ -153,6 +192,57 @@ def test_record_page_pagination_and_flags(tmp_path: Path,
     v_idx = second.index("--view-id")
     assert second[v_idx + 1] == "vew1"
     assert "--view-id" not in first
+    for call, offset in ((first, "0"), (second, "2")):
+        as_idx = call.index("--as")
+        assert call[as_idx + 1] == "user"
+        off_idx = call.index("--offset")
+        assert call[off_idx + 1] == offset
+        lim_idx = call.index("--limit")
+        assert call[lim_idx + 1] == "2"
+
+
+def test_record_page_accepts_envelope_manifest(tmp_path: Path):
+    script = tmp_path / "envelope-cli"
+    script.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' '{\"record_id\":\"r1\",\"标题\":\"A\"}' > records.ndjson\n"
+        "echo '{\"ok\":true,\"data\":{\"records_count\":1,"
+        "\"has_more\":true,\"next_offset\":5}}'\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    page = runner.record_page("base", "tbl")
+    assert page.records == [{"record_id": "r1", "标题": "A"}]
+    assert page.has_more is True
+    assert page.next_offset == 5
+
+
+def test_record_page_missing_ndjson_file_raises(tmp_path: Path):
+    script = tmp_path / "no-file-cli"
+    script.write_text(
+        '#!/bin/sh\necho \'{"records_count":0,"has_more":false,'
+        '"next_offset":null}\'\n',
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError, match="records.ndjson"):
+        runner.record_page("base", "tbl")
+
+
+def test_record_page_invalid_ndjson_line_raises(tmp_path: Path):
+    script = tmp_path / "bad-ndjson-cli"
+    script.write_text(
+        "#!/bin/sh\n"
+        "printf '%s\\n' 'not-json' > records.ndjson\n"
+        "echo '{\"records_count\":1,\"has_more\":false,\"next_offset\":null}'\n",
+        encoding="utf-8",
+    )
+    script.chmod(0o755)
+    runner = LarkCliRunner(binary=str(script))
+    with pytest.raises(LarkCliError, match="JSON"):
+        runner.record_page("base", "tbl")
 
 
 def test_record_page_error_envelope(tmp_path: Path,
